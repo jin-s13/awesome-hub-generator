@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 import copy
 import json
+import os
 import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -14,6 +15,22 @@ from typing import Any, Dict, Iterable, List, Optional
 import yaml
 
 SURVEY_JOBS_FILE = "survey_jobs.yaml"
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive integer, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {raw!r}")
+    return value
+
+
+SURVEY_LLM_MAX_TOKENS = _env_positive_int("ARK_SURVEY_MAX_TOKENS", 8192)
 
 TOPIC_ZH_DEFAULTS = {
     "method": {
@@ -951,9 +968,9 @@ def _llm_topic_synthesis(topic: Dict[str, str], papers: List[Dict[str, Any]], ta
     raw = _llm_chat(
         [{"role": "user", "content": prompt}],
         model=SMART_MODEL,
-        max_tokens=4096,
+        max_tokens=SURVEY_LLM_MAX_TOKENS,
         task_type="topic_synthesis",
-        prompt_version="topic_synthesis_v1",
+        prompt_version=f"topic_synthesis_v2_max{SURVEY_LLM_MAX_TOKENS}",
         paper_identity=str(topic.get("id") or topic.get("label") or "topic"),
         abstract="; ".join(str(paper.get("title", "")) for paper in papers[:12]),
         criteria={
@@ -1499,10 +1516,43 @@ def process_survey_jobs(
     workers: int = 1,
     limit: int = 0,
     retry_failed: bool = True,
+    retry_done_missing: bool = True,
 ) -> int:
     """Run queued LLM survey synthesis jobs and checkpoint after every topic."""
     jobs_doc = _load_survey_jobs(data_dir)
     jobs = [job for job in jobs_doc.get("jobs", []) if isinstance(job, dict)]
+    topic_lookup = _topic_lookup(data_dir, config)
+    surveys = _load_surveys(data_dir)
+    topics = surveys.get("topics", []) if isinstance(surveys.get("topics"), list) else []
+    topic_index = {str(topic.get("id")): idx for idx, topic in enumerate(topics) if isinstance(topic, dict)}
+    topic_path_index = {str(topic.get("path")): idx for idx, topic in enumerate(topics) if isinstance(topic, dict) and topic.get("path")}
+
+    if retry_done_missing:
+        repaired = 0
+        for job in jobs:
+            if job.get("status") != "done":
+                continue
+            job_id = str(job.get("id") or job.get("topic_id") or "")
+            job_path = str(job.get("topic_path") or "")
+            idx = topic_path_index.get(job_path) if job_path else None
+            if idx is None:
+                idx = topic_index.get(job_id)
+            if idx is None:
+                continue
+            topic_entry = topics[idx] if isinstance(topics[idx], dict) else {}
+            if topic_entry.get("synthesis_status") == "llm":
+                continue
+            job["status"] = "pending"
+            job["error"] = ""
+            job["updated_at"] = _now_iso()
+            repaired += 1
+        if repaired:
+            _save_survey_jobs(data_dir, jobs_doc)
+            print(
+                "[survey-worker] retrying "
+                f"{repaired} completed jobs whose survey entries are not marked as LLM synthesis"
+            )
+
     runnable_statuses = {"pending", "running"}
     if retry_failed:
         runnable_statuses.add("failed")
@@ -1511,12 +1561,6 @@ def process_survey_jobs(
         pending = pending[:limit]
     if not pending:
         return 0
-
-    topic_lookup = _topic_lookup(data_dir, config)
-    surveys = _load_surveys(data_dir)
-    topics = surveys.get("topics", []) if isinstance(surveys.get("topics"), list) else []
-    topic_index = {str(topic.get("id")): idx for idx, topic in enumerate(topics) if isinstance(topic, dict)}
-    topic_path_index = {str(topic.get("path")): idx for idx, topic in enumerate(topics) if isinstance(topic, dict) and topic.get("path")}
 
     processed = 0
 

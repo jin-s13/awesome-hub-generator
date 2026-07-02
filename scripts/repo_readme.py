@@ -159,7 +159,7 @@ def render_readme(config: dict[str, Any], papers: list[dict[str, Any]], data_dir
             "`MINERU_API_KEY`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`,",
             "`SEMANTIC_SCHOLAR_API_KEY`, `GH_DISCOVERY_TOKEN`.",
             "Optional repository variables: `ARK_TIMEOUT_SECONDS`, `ARK_SURVEY_TIMEOUT_SECONDS`,",
-            "`SEMANTIC_SCHOLAR_REQUEST_INTERVAL_SECONDS`.",
+            "`ARK_SURVEY_MAX_TOKENS`, `SEMANTIC_SCHOLAR_REQUEST_INTERVAL_SECONDS`.",
             "The workflow also passes the built-in GitHub token as `GH_TOKEN` so upstream awesome-list",
             "discovery does not fall back to anonymous GitHub Search limits.",
             "",

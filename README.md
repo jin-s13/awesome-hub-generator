@@ -123,6 +123,7 @@ Common keys:
 | `ARK_API_BASE_URL` | Optional | OpenAI-compatible `/responses` endpoint |
 | `ARK_MODEL_NAME` | Optional | Fast scoring model |
 | `SMART_MODEL_NAME` | Optional | Deep analysis and synthesis model |
+| `ARK_SURVEY_MAX_TOKENS` | Optional | Max output tokens for bilingual literature-review synthesis |
 | `MINERU_API_KEY` | Optional | PDF parsing and figure/table extraction |
 | `OPENALEX_API_KEY` | Optional | Citation metadata |
 | `OPENALEX_MAILTO` | Optional | OpenAlex polite pool email |
@@ -233,7 +234,7 @@ The generated repository should use these settings:
 | Repository variable | `GENERATOR_REPO=jin-s13/awesome-hub-generator` |
 | Required secret | `ARK_API_KEY` |
 | Optional secrets | `ARK_API_BASE_URL`, `ARK_MODEL_NAME`, `SMART_MODEL_NAME`, `MINERU_API_KEY`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEMANTIC_SCHOLAR_API_KEY`, `GH_DISCOVERY_TOKEN` |
-| Optional variables | `ARK_TIMEOUT_SECONDS`, `ARK_SURVEY_TIMEOUT_SECONDS`, `SEMANTIC_SCHOLAR_REQUEST_INTERVAL_SECONDS` |
+| Optional variables | `ARK_TIMEOUT_SECONDS`, `ARK_SURVEY_TIMEOUT_SECONDS`, `ARK_SURVEY_MAX_TOKENS`, `SEMANTIC_SCHOLAR_REQUEST_INTERVAL_SECONDS` |
 
 The workflow template in `templates/workflows/daily-update.yml` runs daily at
 UTC 00:00, refreshes metadata, rebuilds the site, deploys `gh-pages`, and commits
