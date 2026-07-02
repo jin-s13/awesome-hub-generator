@@ -365,7 +365,9 @@ class TestLiteratureSurveysStep:
         assert "GH_DISCOVERY_TOKEN" in workflow
         assert "GH_TOKEN: ${{ secrets.GH_DISCOVERY_TOKEN || github.token }}" in workflow
         assert "GITHUB_TOKEN:" not in workflow
-        assert ".local/website" in workflow
+        assert "--data-dir data --output website" in workflow
+        assert ".local/website" not in workflow
+        assert ".local/data" not in workflow
         assert "python awesome-hub-generator/scripts/update.py" in workflow
         assert "Publish GitHub Pages branch" in workflow
         assert "git switch --orphan gh-pages" in workflow

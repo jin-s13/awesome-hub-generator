@@ -78,7 +78,21 @@ def init_site(name: str, title: str, output: str, description: str = "") -> None
     # 3. 生成 .gitignore
     gitignore = site_dir / ".gitignore"
     gitignore.write_text(
-        ".local/website/\n.local/researcher/\nnode_modules/\ndist/\n.env\ndata/github_discovery_cache.json\n*.pyc\n__pycache__/\n.DS_Store\n",
+        "website/\n"
+        "node_modules/\n"
+        "dist/\n"
+        ".astro/\n"
+        "data/llm_cache.db\n"
+        "data/github_discovery_cache.json\n"
+        "data/github_*cache*.json\n"
+        "backups/\n"
+        ".env\n"
+        ".env.*\n"
+        "!.env.example\n"
+        ".env.secrets\n"
+        "*.pyc\n"
+        "__pycache__/\n"
+        ".DS_Store\n",
         encoding="utf-8",
     )
     print(f"[init] 已生成: .gitignore")

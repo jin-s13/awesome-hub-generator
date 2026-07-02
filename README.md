@@ -174,13 +174,59 @@ using git submodules or submodule pointer commits.
 
 ## Deploy a Hub Repository
 
-When you want a public website, create a standalone downstream repository:
+When you want a public website, create a standalone downstream repository and
+let the generator prepare the deployable file set.
 
 ```bash
 uv run python scripts/init_site.py --name awesome-cad-hub --title "Awesome CAD Hub"
 ```
 
-Then push that repository to GitHub and configure:
+For an existing local hub under `.local/`, use the deployment helper:
+
+```bash
+uv run python scripts/deploy_hub.py \
+  .local/awesome-cad-hub \
+  --repo jin-s13/awesome-cad-hub \
+  --create-repo \
+  --secrets-file .env.secrets \
+  --set-generator-variable \
+  --commit \
+  --push
+```
+
+What the helper does:
+
+- Creates the GitHub repository with `gh repo create` when `--create-repo` is used.
+- Writes `.github/workflows/daily-update.yml` for daily refresh and GitHub Pages deployment.
+- Updates `awesome.yaml` with `project.github_url` and `project.site_url`.
+- Regenerates `README.md` and `AWESOME.md`.
+- Removes generated `website/` files from the git index.
+- Stages only `awesome.yaml`, `.github/workflows/`, `.gitignore`, `README.md`, `AWESOME.md`, `data/`, `assets/`, and `resource/`.
+- Imports shared repository secrets from `.env.secrets` when `--secrets-file` is provided.
+
+Prepare `.env.secrets` locally and never commit it:
+
+```dotenv
+ARK_API_KEY=...
+ARK_API_BASE_URL=https://ark.cn-beijing.volces.com/api/coding/v3
+ARK_MODEL_NAME=deepseek-v4-flash
+SMART_MODEL_NAME=deepseek-v4-pro
+MINERU_API_KEY=...
+OPENALEX_API_KEY=...
+OPENALEX_MAILTO=you@example.com
+SEMANTIC_SCHOLAR_API_KEY=...
+GH_DISCOVERY_TOKEN=...
+```
+
+For several downstream repositories, you can reuse the same secret file:
+
+```bash
+for repo in awesome-world-model-hub awesome-AI4CAD-hub awesome-auto-research-hub; do
+  gh secret set -R jin-s13/$repo -f .env.secrets
+done
+```
+
+The generated repository should use these settings:
 
 | Setting | Value |
 | --- | --- |

@@ -16,3 +16,6 @@ def test_init_site_gitignore_excludes_github_discovery_cache(tmp_path):
     ).read_text(encoding="utf-8")
 
     assert "data/github_discovery_cache.json" in gitignore
+    assert ".env.secrets" in gitignore
+    assert "website/" in gitignore
+    assert ".local/website" not in gitignore
