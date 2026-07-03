@@ -19,7 +19,7 @@
 | Hub | Website | GitHub | 方向 | 展示能力 |
 | --- | --- | --- | --- | --- |
 | **Awesome World Model Hub** | [中文](https://jin-s13.github.io/awesome-world-model-hub/zh) / [English](https://jin-s13.github.io/awesome-world-model-hub/en) | [jin-s13/awesome-world-model-hub](https://github.com/jin-s13/awesome-world-model-hub) | 世界模型、交互式视频模型、具身智能、仿真、benchmark | 完整研究 hub：论文、数据集、项目、引用排序、teaser 恢复、文献分析和 GitHub Actions 每日更新 |
-| **Awesome AI4CAD Hub** | [English](https://jin-s13.github.io/awesome-AI4CAD-hub/en) | [jin-s13/awesome-AI4CAD-hub](https://github.com/jin-s13/awesome-AI4CAD-hub) | AI for CAD、Neural CAD、B-Rep 建模、text-to-CAD、CAD 重建 | 面向垂直领域的 arXiv 发现、上游 awesome 列表吸收、GitHub 项目挖掘和 AI4CAD 分类体系 |
+| **Awesome AI4CAD Hub** | [中文](https://jin-s13.github.io/awesome-AI4CAD-hub/zh) / [English](https://jin-s13.github.io/awesome-AI4CAD-hub/en) | [jin-s13/awesome-AI4CAD-hub](https://github.com/jin-s13/awesome-AI4CAD-hub) | AI for CAD、Neural CAD、B-Rep 建模、text-to-CAD、CAD 重建 | 面向垂直领域的 arXiv 发现、上游 awesome 列表吸收、GitHub 项目挖掘和 AI4CAD 分类体系 |
 | **Awesome Auto Research Hub** | [English](https://jin-s13.github.io/awesome-auto-research-hub/en) / [中文](https://jin-s13.github.io/awesome-auto-research-hub/zh) | [jin-s13/awesome-auto-research-hub](https://github.com/jin-s13/awesome-auto-research-hub) | AI research agents、自动化科研、论文写作、实验自动化 | 文献综述归纳、自动化科研系统追踪、数据集、项目索引和可部署的每日更新 workflow |
 
 这些 hub 是独立的下游仓库，不是 submodule。generator 负责工具链和模板；每个 hub 自己保存数据、图片、网站和部署历史。
