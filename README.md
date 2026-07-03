@@ -1,5 +1,7 @@
 # awesome-hub-generator
 
+> English | [简体中文](README.zh-CN.md)
+
 <p align="center">
   <a href="https://github.com/sindresorhus/awesome"><img alt="Awesome" src="https://awesome.re/badge.svg"></a>
   <a href="https://jin-s13.github.io/awesome-world-model-hub/zh"><img alt="World Model Hub" src="https://img.shields.io/badge/world%20model-web%20hub-2563eb?style=flat-square"></a>
@@ -16,14 +18,18 @@ arXiv, Hugging Face, upstream awesome lists, GitHub projects, OpenAlex, and
 configured seed graphs, then publish a browsable static website plus
 machine-readable metadata.
 
-> 中文入口：这是一个用于自动生成研究型 awesome hub 的工具。它负责发现论文、评分排序、补全 TLDR/深度分析、抓取 teaser、生成网站，并支持每日增量更新。
+> 中文说明请阅读 [README.zh-CN.md](README.zh-CN.md)。
 
 ## Generated Hubs
 
-| Hub | Web UI | Repository | What it demonstrates |
-| --- | --- | --- | --- |
-| Awesome World Model Hub | [中文站点](https://jin-s13.github.io/awesome-world-model-hub/zh) / [English](https://jin-s13.github.io/awesome-world-model-hub/en) | [jin-s13/awesome-world-model-hub](https://github.com/jin-s13/awesome-world-model-hub) | Papers, datasets, projects, citation ranking, literature analysis, daily GitHub Actions updates |
-| Awesome AI4CAD Hub | [English site](https://jin-s13.github.io/awesome-AI4CAD-hub/en) | [jin-s13/awesome-AI4CAD-hub](https://github.com/jin-s13/awesome-AI4CAD-hub) | Domain-specific discovery from arXiv, upstream awesome lists, GitHub project mining, and AI-for-CAD taxonomy |
+These are real hubs generated and maintained with this repository. Each one has
+both a browsable website and a normal GitHub repository with structured metadata.
+
+| Hub | Website | GitHub | Focus | What it demonstrates |
+| --- | --- | --- | --- | --- |
+| **Awesome World Model Hub** | [中文](https://jin-s13.github.io/awesome-world-model-hub/zh) / [English](https://jin-s13.github.io/awesome-world-model-hub/en) | [jin-s13/awesome-world-model-hub](https://github.com/jin-s13/awesome-world-model-hub) | World models, interactive video models, embodied AI, simulation, benchmarks | Full research hub with papers, datasets, projects, citation ranking, teaser recovery, literature analysis, and daily GitHub Actions updates |
+| **Awesome AI4CAD Hub** | [English](https://jin-s13.github.io/awesome-AI4CAD-hub/en) | [jin-s13/awesome-AI4CAD-hub](https://github.com/jin-s13/awesome-AI4CAD-hub) | AI for CAD, Neural CAD, B-Rep modeling, text-to-CAD, CAD reconstruction | Domain-specific discovery from arXiv, upstream awesome lists, GitHub project mining, and AI-for-CAD taxonomy |
+| **Awesome Auto Research Hub** | [English](https://jin-s13.github.io/awesome-auto-research-hub/en) / [中文](https://jin-s13.github.io/awesome-auto-research-hub/zh) | [jin-s13/awesome-auto-research-hub](https://github.com/jin-s13/awesome-auto-research-hub) | AI research agents, automated science, paper writing, experiment automation | Literature-review synthesis, autonomous research-system tracking, datasets, projects, and deployable daily-update workflow |
 
 These hubs are normal downstream repositories, not submodules. The generator
 owns the tooling and templates; each hub owns its data, assets, website, and
