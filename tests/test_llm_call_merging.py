@@ -3,18 +3,11 @@
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
-RESEARCHER_SRC = ROOT / "arxiv-daily-researcher" / "src"
-if str(RESEARCHER_SRC) not in sys.path:
-    sys.path.insert(0, str(RESEARCHER_SRC))
 
-
-def test_researcher_scoring_returns_abstract_translation(monkeypatch):
-    from agents.analysis_agent import AnalysisAgent
+def test_runtime_scoring_returns_abstract_translation(monkeypatch):
+    from scripts.research_runtime import AnalysisAgent
 
     agent = AnalysisAgent.__new__(AnalysisAgent)
     calls = {"cheap": 0}
@@ -45,14 +38,14 @@ def test_researcher_scoring_returns_abstract_translation(monkeypatch):
     assert result.abstract_cn == "本文从文本生成 CAD 模型。"
 
 
-def test_researcher_cheap_llm_falls_back_when_json_mode_is_unsupported(monkeypatch):
-    import config
-    from agents.analysis_agent import AnalysisAgent
+def test_runtime_cheap_llm_falls_back_when_json_mode_is_unsupported(monkeypatch):
+    from scripts import research_runtime
+    from scripts.research_runtime import AnalysisAgent
 
-    monkeypatch.setattr(config.settings, "RETRY_MAX_ATTEMPTS", 1)
-    monkeypatch.setattr(config.settings, "RETRY_MIN_WAIT", 0)
-    monkeypatch.setattr(config.settings, "RETRY_MAX_WAIT", 0)
-    monkeypatch.setattr(config.settings, "TOKEN_TRACKING_ENABLED", False)
+    monkeypatch.setattr(research_runtime.settings, "RETRY_MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(research_runtime.settings, "RETRY_MIN_WAIT", 0)
+    monkeypatch.setattr(research_runtime.settings, "RETRY_MAX_WAIT", 0)
+    monkeypatch.setattr(research_runtime.settings, "TOKEN_TRACKING_ENABLED", False)
 
     agent = AnalysisAgent.__new__(AnalysisAgent)
     calls = []
@@ -163,7 +156,7 @@ def test_paper_needs_chinese_fields_when_only_tldr_or_analysis_is_missing():
     assert gi.paper_needs_chinese_fields(paper)
 
 
-def test_deep_analysis_prompt_uses_researcher_style_extraction(monkeypatch):
+def test_deep_analysis_prompt_uses_runtime_style_extraction(monkeypatch):
     from scripts import generate_interpretations as gi
 
     seen = {}

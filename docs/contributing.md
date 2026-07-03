@@ -5,8 +5,8 @@
 ## 开发环境
 
 ```bash
-# 克隆仓库（含子模块）
-git clone --recurse-submodules https://github.com/your-username/awesome-hub-generator.git
+# 克隆仓库
+git clone https://github.com/jin-s13/awesome-hub-generator.git
 cd awesome-hub-generator
 
 # 安装 Python 依赖
@@ -22,20 +22,21 @@ cp .env.example .env
 ```
 awesome-hub-generator/
 ├── awesome.yaml              # 用户唯一配置文件
-├── arxiv-daily-researcher/   # git submodule: 论文发现引擎
 ├── scripts/
 │   ├── build.py              # 全量构建入口
 │   ├── update.py             # 每日更新入口
-│   ├── config_bridge.py      # 配置桥接（awesome.yaml → researcher config）
-│   ├── researcher_adapter.py # researcher 适配层（Python import 调用）
-│   ├── sync.py               # arXiv API fallback 适配器
+│   ├── config_bridge.py      # 配置桥接（awesome.yaml → runtime config）
+│   ├── research_runtime.py   # 本地评分、PDF 下载、MinerU 解析运行时
+│   ├── runtime_adapter.py     # 本地研究适配层（兼容外壳）
+│   ├── sync.py               # arXiv API 适配器
 │   ├── discover_sources.py   # GitHub 自动发现上游 awesome 项目
 │   ├── ingest_source.py      # 多格式数据吸纳解析器
 │   ├── fetch_teasers.py      # 论文 teaser 图自动获取
 │   └── generate_interpretations.py  # TLDR/深度分析/中文翻译生成
 ├── templates/astro-site/     # Astro 网站模板
-├── data/                     # 论文/数据集/工具数据
-└── .github/workflows/        # CI/CD 工作流
+├── templates/workflows/       # 下游 GitHub Actions 模板
+├── reference/                 # 只读参考资料
+└── tests/                     # 单元测试
 ```
 
 ## 开发指南
@@ -69,4 +70,4 @@ python3 scripts/build.py --skip-search --skip-build --skip-discover
 
 ## 许可
 
-AGPL-3.0
+See the repository `LICENSE` file.

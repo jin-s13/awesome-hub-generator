@@ -1,21 +1,13 @@
 """Tests for the local MinerU FastAPI adapter."""
 
 import io
-import sys
 import zipfile
-from pathlib import Path
 from unittest.mock import MagicMock
 
-
-RESEARCHER_SRC = Path(__file__).resolve().parents[1] / "arxiv-daily-researcher" / "src"
-if str(RESEARCHER_SRC) not in sys.path:
-    sys.path.insert(0, str(RESEARCHER_SRC))
-
-from parsers.mineru_parser import MineruParser  # noqa: E402
-import parsers.mineru_parser as mineru_parser_module  # noqa: E402
+from scripts.research_runtime import MineruParser, Settings
+import scripts.research_runtime as research_runtime
 import scripts.fetch_teasers as fetch_teasers  # noqa: E402
-from scripts.config_bridge import awesome_to_researcher_config  # noqa: E402
-from config import Settings  # noqa: E402
+from scripts.config_bridge import awesome_to_runtime_config  # noqa: E402
 
 
 class _JsonResponse:
@@ -42,12 +34,12 @@ def _zip_with_image(path="paper/images/figure1.png", data=None):
 
 
 def test_local_mineru_parser_uploads_pdf_and_returns_markdown(monkeypatch):
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_API_KEY", "", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_BASE_URL", "http://mineru.local:2511/docs#/", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_API_MODE", "local", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_MODEL_VERSION", "pipeline", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_POLL_INTERVAL", 0, raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_POLL_TIMEOUT", 30, raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_API_KEY", "", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_BASE_URL", "http://mineru.local:2511/docs#/", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_API_MODE", "local", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_MODEL_VERSION", "pipeline", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_POLL_INTERVAL", 0, raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_POLL_TIMEOUT", 30, raising=False)
 
     pdf_response = _JsonResponse({}, content=b"%PDF-1.4")
     parse_response = _JsonResponse(
@@ -63,8 +55,8 @@ def test_local_mineru_parser_uploads_pdf_and_returns_markdown(monkeypatch):
     )
     get_mock = MagicMock(return_value=pdf_response)
     post_mock = MagicMock(return_value=parse_response)
-    monkeypatch.setattr(mineru_parser_module.requests, "get", get_mock)
-    monkeypatch.setattr(mineru_parser_module.requests, "post", post_mock)
+    monkeypatch.setattr(research_runtime.requests, "get", get_mock)
+    monkeypatch.setattr(research_runtime.requests, "post", post_mock)
 
     parser = MineruParser()
 
@@ -112,9 +104,9 @@ def test_fetch_teasers_uses_local_mineru_zip_without_api_key(monkeypatch, tmp_pa
 def test_github_actions_forces_official_mineru_for_parser(monkeypatch):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.delenv("MINERU_ALLOW_LOCAL_IN_CI", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_API_KEY", "", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_BASE_URL", "http://mineru.local:2511", raising=False)
-    monkeypatch.setattr(mineru_parser_module.settings, "MINERU_API_MODE", "auto", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_API_KEY", "", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_BASE_URL", "http://mineru.local:2511", raising=False)
+    monkeypatch.setattr(research_runtime.settings, "MINERU_API_MODE", "auto", raising=False)
 
     parser = MineruParser()
 
@@ -133,11 +125,11 @@ def test_github_actions_forces_official_mineru_for_teasers(monkeypatch):
     assert fetch_teasers._is_local_mineru_api() is False
 
 
-def test_github_actions_does_not_export_local_mineru_to_researcher_config(monkeypatch):
+def test_github_actions_does_not_export_local_mineru_to_runtime_config(monkeypatch):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.delenv("MINERU_ALLOW_LOCAL_IN_CI", raising=False)
 
-    config = awesome_to_researcher_config(
+    config = awesome_to_runtime_config(
         {
             "project": {"name": "Test"},
             "research": {

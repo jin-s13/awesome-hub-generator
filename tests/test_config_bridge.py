@@ -7,20 +7,20 @@ from pathlib import Path
 import pytest
 
 from scripts.config_bridge import (
-    apply_researcher_env,
-    awesome_to_researcher_config,
+    apply_runtime_env,
+    awesome_to_runtime_config,
     generate_env_file,
-    researcher_env_values,
+    runtime_env_values,
     sync_config,
 )
 
 
-class TestAwesomeToResearcherConfig:
-    """Test the config mapping from awesome.yaml to researcher config.json."""
+class TestAwesomeToRuntimeConfig:
+    """Test the config mapping from awesome.yaml to runtime config."""
 
     def test_basic_mapping(self, sample_awesome_config):
         """Verify basic fields are mapped correctly."""
-        result = awesome_to_researcher_config(sample_awesome_config)
+        result = awesome_to_runtime_config(sample_awesome_config)
         assert result["search_settings"]["search_days"] == 3
         assert result["target_domains"]["domains"] == ["cs.CV", "cs.GR", "cs.LG"]
         assert result["keywords"]["primary_keywords"]["keywords"] == [
@@ -31,7 +31,7 @@ class TestAwesomeToResearcherConfig:
 
     def test_notifications_disabled(self, sample_awesome_config):
         """Notifications should always be disabled in CI/automated mode."""
-        result = awesome_to_researcher_config(sample_awesome_config)
+        result = awesome_to_runtime_config(sample_awesome_config)
         assert result["notifications"]["enabled"] is False
         assert result["webdav"]["enabled"] is False
 
@@ -41,13 +41,13 @@ class TestAwesomeToResearcherConfig:
             "project": {"name": "Test"},
             "research": {"keywords": [], "arxiv_categories": ["cs.CV"]},
         }
-        result = awesome_to_researcher_config(config)
+        result = awesome_to_runtime_config(config)
         assert result["keywords"]["primary_keywords"]["keywords"] == []
 
     def test_default_values(self):
         """Test defaults when optional fields are missing."""
         config = {"project": {}, "research": {}}
-        result = awesome_to_researcher_config(config)
+        result = awesome_to_runtime_config(config)
         assert result["search_settings"]["search_days"] == 3
         assert result["keywords"]["primary_keywords"]["keywords"] == []
         assert result["scoring_settings"]["passing_score_formula"]["base_score"] == 1.5
@@ -66,7 +66,7 @@ class TestAwesomeToResearcherConfig:
                 }
             },
         }
-        result = awesome_to_researcher_config(config)
+        result = awesome_to_runtime_config(config)
         assert result["scoring_settings"]["author_bonus"]["enabled"] is True
         assert result["scoring_settings"]["author_bonus"]["bonus_points"] == 10.0
 
@@ -118,8 +118,8 @@ class TestGenerateEnvFile:
         assert env_file.exists()
         assert 'CHEAP_LLM__API_KEY="sk-file-key"' in env_file.read_text(encoding="utf-8")
 
-    def test_applies_researcher_env_to_process(self, monkeypatch):
-        """Researcher direct imports need CHEAP_LLM env in the current process."""
+    def test_applies_runtime_env_to_process(self, monkeypatch):
+        """Local runtime calls need CHEAP_LLM env in the current process."""
         monkeypatch.delenv("CHEAP_LLM__API_KEY", raising=False)
         monkeypatch.delenv("SMART_LLM__API_KEY", raising=False)
 
@@ -136,10 +136,10 @@ class TestGenerateEnvFile:
         assert os.environ["SMART_LLM__API_KEY"] == "sk-process-key"
         assert os.environ["SMART_LLM__MODEL_NAME"] == "process-smart"
 
-    def test_researcher_env_values_can_be_applied_explicitly(self, monkeypatch):
+    def test_runtime_env_values_can_be_applied_explicitly(self, monkeypatch):
         monkeypatch.delenv("CHEAP_LLM__MODEL_NAME", raising=False)
-        values = researcher_env_values(ark_api_key="sk-explicit", ark_model_name="cheap")
-        apply_researcher_env(values)
+        values = runtime_env_values(ark_api_key="sk-explicit", ark_model_name="cheap")
+        apply_runtime_env(values)
 
         assert os.environ["CHEAP_LLM__API_KEY"] == "sk-explicit"
         assert os.environ["SMART_LLM__MODEL_NAME"] == "cheap"
@@ -149,25 +149,23 @@ class TestSyncConfig:
     """Test the one-shot sync_config function."""
 
     def test_writes_both_files(self, sample_awesome_config, monkeypatch, tmp_path):
-        """Verify sync_config writes both config.json and .env."""
-        researcher_dir = tmp_path / "arxiv-daily-researcher"
-        researcher_dir.mkdir()
-        config_dir = researcher_dir / "configs"
-        config_dir.mkdir()
+        """Verify sync_config writes both runtime config.json and .env."""
+        runtime_dir = tmp_path / "research-runtime"
+        runtime_dir.mkdir()
 
         import scripts.config_bridge as cb
-        monkeypatch.setattr(cb, "RESEARCHER_DIR", researcher_dir)
-        monkeypatch.setattr(cb, "RESEARCHER_CONFIG_PATH", config_dir / "config.json")
-        monkeypatch.setattr(cb, "RESEARCHER_ENV_PATH", researcher_dir / ".env")
+        monkeypatch.setattr(cb, "RUNTIME_DIR", runtime_dir)
+        monkeypatch.setattr(cb, "RUNTIME_CONFIG_PATH", runtime_dir / "config.json")
+        monkeypatch.setattr(cb, "RUNTIME_ENV_PATH", runtime_dir / ".env")
 
         sync_config(sample_awesome_config)
 
-        config_path = config_dir / "config.json"
+        config_path = runtime_dir / "config.json"
         assert config_path.exists()
         with open(config_path, encoding="utf-8") as f:
             data = json.load(f)
         assert data["search_settings"]["search_days"] == 3
 
-        env_path = researcher_dir / ".env"
+        env_path = runtime_dir / ".env"
         assert env_path.exists()
         assert "NOTIFICATIONS_ENABLED=false" in env_path.read_text(encoding="utf-8")

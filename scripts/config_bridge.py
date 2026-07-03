@@ -1,12 +1,8 @@
-"""
-config_bridge.py — Configuration Bridge
+"""Configuration bridge for awesome-hub-generator.
 
-Translates awesome.yaml (user-facing config) into arxiv-daily-researcher's
-config.json and .env formats. This is the ONLY place where config mapping
-logic lives.
-
-Usage:
-    from scripts.config_bridge import awesome_to_researcher_config, generate_env_file
+Translates awesome.yaml (user-facing config) into the generator's internal
+runtime configuration and LLM environment values. This is the only place where
+that config mapping logic lives.
 """
 
 import os
@@ -16,9 +12,9 @@ from typing import Any, Dict, List, Optional
 
 # Paths relative to project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-RESEARCHER_DIR = PROJECT_ROOT / "arxiv-daily-researcher"
-RESEARCHER_CONFIG_PATH = RESEARCHER_DIR / "configs" / "config.json"
-RESEARCHER_ENV_PATH = RESEARCHER_DIR / ".env"
+RUNTIME_DIR = PROJECT_ROOT / "tmp" / "research-runtime"
+RUNTIME_CONFIG_PATH = RUNTIME_DIR / "config.json"
+RUNTIME_ENV_PATH = RUNTIME_DIR / ".env"
 
 
 def _should_force_official_mineru() -> bool:
@@ -26,7 +22,7 @@ def _should_force_official_mineru() -> bool:
     return os.environ.get("GITHUB_ACTIONS", "").lower() == "true" and not allow_local
 
 
-def researcher_env_values(
+def runtime_env_values(
     ark_api_key: Optional[str] = None,
     ark_base_url: Optional[str] = None,
     ark_model_name: Optional[str] = None,
@@ -55,20 +51,20 @@ def researcher_env_values(
     }
 
 
-def apply_researcher_env(values: Dict[str, str]) -> None:
+def apply_runtime_env(values: Dict[str, str]) -> None:
     for key, value in values.items():
         os.environ[key] = value
 
 
-def awesome_to_researcher_config(awesome_config: Dict[str, Any]) -> Dict[str, Any]:
+def awesome_to_runtime_config(awesome_config: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Convert awesome.yaml config dict to researcher config.json dict.
+    Convert awesome.yaml config dict to local runtime config.
 
     Args:
         awesome_config: Parsed awesome.yaml as a dict.
 
     Returns:
-        Dict ready to be written as researcher config.json.
+        Dict ready to be written as local runtime config.json.
     """
     research = awesome_config.get("research", {})
     project = awesome_config.get("project", {})
@@ -232,7 +228,7 @@ def awesome_to_researcher_config(awesome_config: Dict[str, Any]) -> Dict[str, An
         },
         "webdav": {
             "enabled": False,
-            "remote_path": "/arxiv-daily-researcher/",
+            "remote_path": "/awesome-hub-generator/",
             "sync_mode": "after_report",
             "cron_schedule": "0 23 * * *",
             "sync_configs": False,
@@ -263,7 +259,7 @@ def generate_env_file(
     smart_model_name: Optional[str] = None,
 ) -> str:
     """
-    Generate .env file content for arxiv-daily-researcher.
+    Generate .env file content for the local research runtime.
 
     Falls back to environment variables if values not provided.
 
@@ -271,19 +267,19 @@ def generate_env_file(
         env_path: Path to write .env file. If None, just returns content.
         ark_api_key: API key for LLM service.
         ark_base_url: Base URL for LLM API.
-        ark_model_name: Model name for CHEAP_LLM (scoring).
-        smart_model_name: Model name for SMART_LLM (deep analysis).
+        ark_model_name: Model name for scoring.
+        smart_model_name: Model name for deep analysis.
 
     Returns:
         The generated .env file content as a string.
     """
-    values = researcher_env_values(
+    values = runtime_env_values(
         ark_api_key=ark_api_key,
         ark_base_url=ark_base_url,
         ark_model_name=ark_model_name,
         smart_model_name=smart_model_name,
     )
-    apply_researcher_env(values)
+    apply_runtime_env(values)
 
     lines = [
         f'CHEAP_LLM__API_KEY="{values["CHEAP_LLM__API_KEY"]}"',
@@ -315,7 +311,7 @@ def generate_env_file(
 
 def sync_config(awesome_config: Optional[Dict[str, Any]] = None) -> None:
     """
-    One-shot sync: convert awesome.yaml and write both config.json and .env.
+    One-shot sync: convert awesome.yaml and write local runtime config/env.
 
     Args:
         awesome_config: Parsed awesome.yaml as a dict. If None, loads via
@@ -325,16 +321,16 @@ def sync_config(awesome_config: Optional[Dict[str, Any]] = None) -> None:
         awesome_config = load_config_with_overrides()
 
     # Write config.json
-    researcher_config = awesome_to_researcher_config(awesome_config)
-    RESEARCHER_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    runtime_config = awesome_to_runtime_config(awesome_config)
+    RUNTIME_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     # Use json.dumps with indent (json5 is only needed for reading comments)
-    RESEARCHER_CONFIG_PATH.write_text(
-        json.dumps(researcher_config, indent=2, ensure_ascii=False),
+    RUNTIME_CONFIG_PATH.write_text(
+        json.dumps(runtime_config, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
 
     # Write .env
-    generate_env_file(env_path=RESEARCHER_ENV_PATH)
+    generate_env_file(env_path=RUNTIME_ENV_PATH)
 
 
 def deep_merge(base: dict, override: dict) -> dict:

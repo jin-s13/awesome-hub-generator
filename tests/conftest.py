@@ -80,8 +80,8 @@ def sample_awesome_config() -> Dict[str, Any]:
 
 
 @pytest.fixture
-def sample_researcher_config() -> Dict[str, Any]:
-    """Return a sample researcher config.json structure."""
+def sample_runtime_config() -> Dict[str, Any]:
+    """Return a sample runtime config.json structure."""
     return {
         "search_settings": {
             "search_days": 3,
@@ -200,7 +200,7 @@ def sample_researcher_config() -> Dict[str, Any]:
         },
         "webdav": {
             "enabled": True,
-            "remote_path": "/arxiv-daily-researcher/",
+            "remote_path": "/awesome-hub-generator/",
             "sync_mode": "after_report",
             "cron_schedule": "0 23 * * *",
             "sync_configs": True,

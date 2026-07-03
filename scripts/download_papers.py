@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""
-download_papers.py — 从 arXiv 下载论文 PDF 到 resource/ 目录
-
-复用 arxiv-daily-researcher 子模块的 PDF 下载能力。
-resource/ 目录不会被 git 跟踪（已在 .gitignore 中）。
-"""
+"""Download arXiv PDFs into the hub resource directory."""
 from __future__ import annotations
 
 import os
-import sys
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -18,37 +12,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCE_DIR = ROOT / "resource"
 
-# 尝试导入子模块的 PDF 下载能力
 try:
-    sys.path.insert(0, str(ROOT / "arxiv-daily-researcher" / "src"))
-
-    # 注入 API Key 到子模块的环境变量
-    ark_key = os.environ.get("ARK_API_KEY", "")
-    ark_base = os.environ.get("ARK_API_BASE_URL", "https://ark.cn-beijing.volces.com/api/coding/v3")
-    ark_model = os.environ.get("ARK_MODEL_NAME", "deepseek-v4-flash")
-    smart_model = os.environ.get("SMART_MODEL_NAME", "deepseek-v4-pro")
-    if ark_key:
-        os.environ.setdefault("CHEAP_LLM__API_KEY", ark_key)
-        os.environ.setdefault("CHEAP_LLM__BASE_URL", ark_base)
-        os.environ.setdefault("CHEAP_LLM__MODEL_NAME", ark_model)
-        os.environ.setdefault("SMART_LLM__API_KEY", ark_key)
-        os.environ.setdefault("SMART_LLM__BASE_URL", ark_base)
-        os.environ.setdefault("SMART_LLM__MODEL_NAME", smart_model)
-
-    from agents.analysis_agent import AnalysisAgent
-    _HAS_SUBMODULE = True
+    from scripts.research_runtime import AnalysisAgent
 except ImportError as e:
-    print(f"[download] 警告: 无法加载 arxiv-daily-researcher 子模块 ({e})，使用内置下载")
-    _HAS_SUBMODULE = False
+    print(f"[download] 警告: 无法加载本地分析模块 ({e})，使用 requests 下载")
+    AnalysisAgent = None  # type: ignore
 
 
 def _get_downloader():
     """获取 PDF 下载器实例"""
-    if _HAS_SUBMODULE:
+    if AnalysisAgent is not None:
         try:
             return AnalysisAgent()
         except Exception as e:
-            print(f"[download] 子模块 AnalysisAgent 初始化失败 ({e})，使用内置下载")
+            print(f"[download] 本地 AnalysisAgent 初始化失败 ({e})，使用 requests 下载")
             return None
     return None
 
@@ -78,20 +55,19 @@ def extract_arxiv_id(paper_url: str) -> Optional[str]:
 
 
 def download_pdf(arxiv_id: str, target_path: Path) -> bool:
-    """下载 PDF — 优先复用子模块能力"""
+    """下载 PDF — 优先使用本地 AnalysisAgent，失败后用 requests"""
     pdf_url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
 
-    # 优先使用子模块的下载能力
     if _DOWNLOADER is not None:
         try:
             pdf_bytes = _DOWNLOADER._download_pdf_bytes(pdf_url)
             if pdf_bytes and len(pdf_bytes) > 10000:
                 target_path.parent.mkdir(parents=True, exist_ok=True)
                 target_path.write_bytes(pdf_bytes)
-                print(f"[download] 已下载 (子模块): {arxiv_id} ({len(pdf_bytes)} bytes)")
+                print(f"[download] 已下载 (local): {arxiv_id} ({len(pdf_bytes)} bytes)")
                 return True
         except Exception as e:
-            print(f"[download] 子模块下载失败 {arxiv_id}: {e}，使用内置下载")
+            print(f"[download] 本地下载器失败 {arxiv_id}: {e}，使用 requests 下载")
 
     # 内置下载（fallback）
     import requests

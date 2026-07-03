@@ -1,10 +1,10 @@
-"""Tests for researcher_adapter.py"""
+"""Tests for runtime_adapter.py"""
 
 import json
 from datetime import datetime
 from unittest.mock import MagicMock
 
-from scripts.researcher_adapter import ResearcherAdapter, _slugify, _infer_venue
+from scripts.runtime_adapter import RuntimeAdapter, _slugify, _infer_venue
 
 
 class TestSlugify:
@@ -21,23 +21,21 @@ class TestInferVenue:
         assert _infer_venue([]) == "arXiv"
 
 
-class TestResearcherAdapterConfig:
+class TestRuntimeAdapterConfig:
     def test_sync_config_writes_files(self, sample_awesome_config, monkeypatch, tmp_path):
-        researcher_dir = tmp_path / "arxiv-daily-researcher"
-        researcher_dir.mkdir()
-        config_dir = researcher_dir / "configs"
-        config_dir.mkdir()
-        import scripts.researcher_adapter as ra
-        monkeypatch.setattr(ra, "RESEARCHER_DIR", researcher_dir)
-        monkeypatch.setattr(ra, "RESEARCHER_CONFIG_PATH", config_dir / "config.json")
-        monkeypatch.setattr(ra, "RESEARCHER_ENV_PATH", researcher_dir / ".env")
-        adapter = ResearcherAdapter(sample_awesome_config)
+        runtime_dir = tmp_path / "research-runtime"
+        runtime_dir.mkdir()
+        import scripts.config_bridge as cb
+        monkeypatch.setattr(cb, "RUNTIME_DIR", runtime_dir)
+        monkeypatch.setattr(cb, "RUNTIME_CONFIG_PATH", runtime_dir / "config.json")
+        monkeypatch.setattr(cb, "RUNTIME_ENV_PATH", runtime_dir / ".env")
+        adapter = RuntimeAdapter(sample_awesome_config)
         adapter.sync_config()
-        assert config_dir.joinpath("config.json").exists()
-        assert researcher_dir.joinpath(".env").exists()
+        assert runtime_dir.joinpath("config.json").exists()
+        assert runtime_dir.joinpath(".env").exists()
 
 
-class TestResearcherAdapterConvert:
+class TestRuntimeAdapterConvert:
     def _make_mock_paper(self, data: dict):
         pm = data["paper_metadata"]
         meta = MagicMock()
@@ -75,20 +73,20 @@ class TestResearcherAdapterConvert:
             ]
         }
         mock_result.analyses_by_source = sample_run_result["analyses_by_source"]
-        papers = ResearcherAdapter({}).convert_to_papers_yaml(mock_result)
+        papers = RuntimeAdapter({}).convert_to_papers_yaml(mock_result)
         assert len(papers) == 2
         assert papers[0]["score"]["total"] == 85.5
     def test_convert_empty_result(self):
         mock_result = MagicMock()
         mock_result.scored_papers_by_source = {}
-        assert ResearcherAdapter({}).convert_to_papers_yaml(mock_result) == []
+        assert RuntimeAdapter({}).convert_to_papers_yaml(mock_result) == []
 
 
-class TestResearcherAdapterDeduplicate:
+class TestRuntimeAdapterDeduplicate:
     def test_deduplicate_by_title(self):
         existing = [{"id": "p1", "title": "Existing Paper", "links": {"paper": "http://url1.com"}}]
         new = [{"id": "p2", "title": "existing paper", "links": {"paper": "http://url2.com"}}]
-        merged, added = ResearcherAdapter.deduplicate(existing, new)
+        merged, added = RuntimeAdapter.deduplicate(existing, new)
         assert added == 0
     def test_sort_by_year_then_score(self):
         new = [
@@ -96,5 +94,5 @@ class TestResearcherAdapterDeduplicate:
             {"id": "p2", "title": "B", "year": "2025", "score": {"total": 80.0}, "links": {"paper": "http://b.com"}},
             {"id": "p3", "title": "C", "year": "2025", "score": {"total": 90.0}, "links": {"paper": "http://c.com"}},
         ]
-        merged, added = ResearcherAdapter.deduplicate([], new)
+        merged, added = RuntimeAdapter.deduplicate([], new)
         assert merged[0]["id"] == "p3"

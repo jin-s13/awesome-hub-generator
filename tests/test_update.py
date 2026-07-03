@@ -435,9 +435,9 @@ class TestSeedReferenceFiltering:
 class TestMainLogic:
     """Test the main entry point logic via direct function calls."""
 
-    def test_researcher_path_logic(self, mocker):
-        """Verify the researcher path: adapter called, results converted, deduped."""
-        mock_adapter_cls = mocker.patch("scripts.researcher_adapter.ResearcherAdapter")
+    def test_local_adapter_path_logic(self, mocker):
+        """Verify the local adapter path: adapter called, results converted, deduped."""
+        mock_adapter_cls = mocker.patch("scripts.runtime_adapter.RuntimeAdapter")
         mock_adapter = mock_adapter_cls.return_value
         mock_result = MagicMock()
         mock_adapter.run_daily_research.return_value = mock_result
@@ -448,7 +448,7 @@ class TestMainLogic:
             {"id": "p1", "title": "Paper 1", "links": {"paper": "http://url1.com"}},
         ], 1))
 
-        # Simulate what main() does in the researcher path
+        # Simulate what main() does in the local adapter path
         config = {"project": {"name": "Test"}, "research": {"keywords": ["test"]}}
         adapter = mock_adapter_cls(config)
         result = adapter.run_daily_research()
@@ -463,7 +463,7 @@ class TestMainLogic:
         mock_adapter.convert_to_papers_yaml.assert_called_once()
 
     def test_fallback_path_logic(self, mocker):
-        """Verify fallback: when researcher fails, use arXiv API."""
+        """Verify fallback: when the adapter fails, use arXiv API."""
         with patch("scripts.sync.search_arxiv") as mock_search:
             mock_search.return_value = [
                 {"title": "Paper 1", "abstract": "Abstract", "categories": ["cs.CV"]}
@@ -477,8 +477,8 @@ class TestMainLogic:
             assert len(new_papers) == 1
             mock_search.assert_called_once()
 
-    def test_skip_researcher_logic(self, mocker):
-        """Verify --skip-researcher uses arXiv API directly."""
+    def test_arxiv_source_logic(self, mocker):
+        """Verify arXiv source path uses arXiv API directly."""
         with patch("scripts.sync.search_arxiv") as mock_search:
             mock_search.return_value = [
                 {"title": "Paper 1", "abstract": "Abstract", "categories": ["cs.CV"]}

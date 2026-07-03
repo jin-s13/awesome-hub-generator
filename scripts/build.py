@@ -35,7 +35,7 @@ from site_paths import (
 
 # CWD is the site root (downstream repo root, or generator root for dev).
 # User data (awesome.yaml, .env, data/, output/) resolves against CWD.
-# Generator resources (templates/, arxiv-daily-researcher/) resolve against ROOT.
+# Generator resources (templates/) resolve against ROOT.
 SITE_DIR = Path.cwd()
 
 # Load .env file: check CWD first, then ROOT
@@ -793,7 +793,7 @@ def _dedupe_and_save(path, items, key_fields):
 
 
 def download_and_interpret(config: dict) -> None:
-    """下载论文 PDF 并生成解读文件（已弃用，由 researcher_adapter 替代）"""
+    """下载论文 PDF 并生成解读文件（已弃用，由 runtime_adapter 替代）"""
     print("[build] 跳过 PDF 下载和解读生成（已弃用）")
 
 
@@ -866,8 +866,6 @@ def main():
     parser.add_argument("--output", default=None, help="网站输出目录（默认自动按站点隔离）")
     parser.add_argument("--data-dir", default=None, help="数据目录（默认自动按站点隔离）")
     parser.add_argument("--skip-search", action="store_true", help="跳过所有数据搜索（arXiv + HF，仅重新生成网站）")
-    parser.add_argument("--skip-researcher", action="store_true",
-                        help="跳过 arxiv-daily-researcher（使用 arXiv API fallback）")
     parser.add_argument("--skip-llm", action="store_true", help="跳过 LLM 分类")
     parser.add_argument("--max-papers", type=int, default=0,
                         help="最大论文数（0=不限，实验建议 20）")

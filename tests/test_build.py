@@ -701,9 +701,9 @@ class TestSyncOptionsFromConfig:
 class TestMainLogic:
     """Test the main entry point logic via direct function calls."""
 
-    def test_researcher_path_logic(self, mocker):
-        """Verify the researcher path: adapter called, results converted, deduped."""
-        mock_adapter_cls = mocker.patch("scripts.researcher_adapter.ResearcherAdapter")
+    def test_local_adapter_path_logic(self, mocker):
+        """Verify the local adapter path: adapter called, results converted, deduped."""
+        mock_adapter_cls = mocker.patch("scripts.runtime_adapter.RuntimeAdapter")
         mock_adapter = mock_adapter_cls.return_value
         mock_result = MagicMock()
         mock_adapter.run_daily_research.return_value = mock_result
@@ -714,7 +714,7 @@ class TestMainLogic:
             {"id": "p1", "title": "Paper 1", "links": {"paper": "http://url1.com"}},
         ], 1))
 
-        # Simulate what main() does in the researcher path
+        # Simulate what main() does in the local adapter path
         config = {"project": {"name": "Test"}, "research": {"keywords": ["test"]}}
         adapter = mock_adapter_cls(config)
         result = adapter.run_daily_research()
@@ -729,9 +729,9 @@ class TestMainLogic:
         mock_adapter.convert_to_papers_yaml.assert_called_once()
 
     def test_fallback_path_logic(self, mocker):
-        """Verify fallback to arXiv API when researcher fails."""
-        mocker.patch("scripts.researcher_adapter.ResearcherAdapter",
-                     side_effect=ImportError("no researcher"))
+        """Verify fallback to arXiv API when the adapter fails."""
+        mocker.patch("scripts.runtime_adapter.RuntimeAdapter",
+                     side_effect=ImportError("no local adapter"))
 
         with patch("scripts.sync.search_arxiv") as mock_search:
             mock_search.return_value = [
@@ -748,8 +748,8 @@ class TestMainLogic:
             assert len(papers) == 1
             mock_search.assert_called_once()
 
-    def test_skip_researcher_flag_logic(self, mocker):
-        """Verify --skip-researcher uses arXiv API directly."""
+    def test_arxiv_source_path_logic(self, mocker):
+        """Verify arXiv source path uses arXiv API directly."""
         with patch("scripts.sync.search_arxiv") as mock_search:
             mock_search.return_value = [
                 {"title": "Paper 1", "abstract": "Abstract", "categories": ["cs.CV"]}
