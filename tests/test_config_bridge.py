@@ -70,6 +70,26 @@ class TestAwesomeToRuntimeConfig:
         assert result["scoring_settings"]["author_bonus"]["enabled"] is True
         assert result["scoring_settings"]["author_bonus"]["bonus_points"] == 10.0
 
+    def test_mineru_env_mode_official_overrides_local_config(self, monkeypatch):
+        """MINERU_API_MODE=official should not leave a local base URL in runtime config."""
+        monkeypatch.setenv("MINERU_API_MODE", "official")
+        monkeypatch.setenv("MINERU_BASE_URL", "http://mineru.local:2511")
+        config = {
+            "project": {"name": "Test"},
+            "research": {
+                "deep_analysis": {
+                    "pdf_parser": "mineru",
+                    "mineru_base_url": "http://mineru.local:2511",
+                    "mineru_api_mode": "local",
+                }
+            },
+        }
+
+        result = awesome_to_runtime_config(config)
+
+        assert result["pdf_parser"]["api_mode"] == "official"
+        assert result["pdf_parser"]["base_url"] == "https://mineru.net/api/v4"
+
 
 class TestGenerateEnvFile:
     """Test .env file generation."""

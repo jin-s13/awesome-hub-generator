@@ -15,6 +15,7 @@ import os
 import sys
 import shutil
 import subprocess
+import logging
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -860,6 +861,10 @@ def generate_readme_with_table(config: dict, output_dir: Path, data_dir: Path = 
 
 def main():
     import argparse
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
+
     parser = argparse.ArgumentParser(description="全量构建 awesome 页面")
     parser.add_argument("--hub", default=None, help="本地 hub 名称（读取 .local/{hub}/awesome.yaml）")
     parser.add_argument("--config", default="awesome.yaml", help="配置文件路径")
@@ -886,11 +891,13 @@ def main():
         default_output = workspace / "website"
         default_assets = workspace / "assets" / "papers"
         default_resource = workspace / "resource"
+        default_cache = workspace / ".cache"
     else:
         default_data = default_data_dir(ROOT, SITE_DIR, config)
         default_output = default_output_dir(ROOT, SITE_DIR, config)
         default_assets = default_assets_dir(ROOT, SITE_DIR, config)
         default_resource = default_resource_dir(ROOT, SITE_DIR, config)
+        default_cache = default_resource.parent / ".cache"
     data_dir = resolve_user_path(SITE_DIR, args.data_dir, default_data)
     output_dir = resolve_user_path(SITE_DIR, args.output, default_output)
     assets_dir = default_assets if not args.data_dir else data_dir.parent / "assets" / "papers"
@@ -901,12 +908,14 @@ def main():
     os.environ["HUB_DATA_DIR"] = str(data_dir)
     os.environ["HUB_ASSETS_DIR"] = str(assets_dir)
     os.environ["HUB_RESOURCE_DIR"] = str(resource_dir)
+    os.environ["HUB_CACHE_DIR"] = str(default_cache)
     os.environ["HUB_CONFIG_PATH"] = str(config_path)
 
     root_data_dir = data_dir
     root_data_dir.mkdir(parents=True, exist_ok=True)
     assets_dir.mkdir(parents=True, exist_ok=True)
     resource_dir.mkdir(parents=True, exist_ok=True)
+    default_cache.mkdir(parents=True, exist_ok=True)
     papers_yaml = root_data_dir / "papers.yaml"
 
     # Ensure data files exist

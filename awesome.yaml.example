@@ -295,6 +295,9 @@ research:
     enabled: true
     max_concurrent: 10           # 并发数
     request_timeout: 30          # 单篇超时（秒）
+    progress_interval_seconds: 15 # 进度心跳间隔（秒）
+    use_mineru_pdf_fallback: true # 是否用 MinerU 做 PDF 元数据 fallback
+    mineru_poll_timeout: 180     # MinerU 单篇 PDF 轮询超时（秒）
     extract_affiliations: true   # 是否提取机构
     extract_figures: true        # 是否提取图片
     extract_methods: true        # 是否提取方法名

@@ -597,9 +597,17 @@ def _fetch_pdf_text(arxiv_id: str, timeout: int = 60) -> Optional[str]:
         return None
 
 
-def _fetch_mineru_pdf_text(arxiv_id: str) -> Optional[str]:
+def _fetch_mineru_pdf_text(arxiv_id: str, poll_timeout: Optional[float] = None) -> Optional[str]:
     """Parse an arXiv PDF with MinerU and return markdown/text content."""
     global _MINERU_UNCONFIGURED_LOGGED
+    cache_root = Path(os.environ.get("HUB_RESOURCE_DIR", str(SITE_DIR / "resource"))) / "mineru_pdf_text"
+    cache_path = cache_root / f"{re.sub(r'[^0-9A-Za-z_.-]+', '-', arxiv_id)}.md"
+    if cache_path.exists():
+        text = cache_path.read_text(encoding="utf-8", errors="replace")
+        if text.strip():
+            logger.info("  MinerU PDF text cache hit for %s (%d chars)", arxiv_id, len(text))
+            return text
+
     try:
         from scripts.research_runtime import MineruParser
     except Exception as e:
@@ -612,17 +620,22 @@ def _fetch_mineru_pdf_text(arxiv_id: str) -> Optional[str]:
             logger.info("MinerU PDF fallback is not configured; set MINERU_API_KEY or local MINERU_BASE_URL to enable it")
             _MINERU_UNCONFIGURED_LOGGED = True
         return None
+    if poll_timeout is not None and poll_timeout > 0:
+        parser.poll_timeout = float(poll_timeout)
 
     pdf_url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+    logger.info("  MinerU PDF fallback: %s (timeout %.0fs)", arxiv_id, parser.poll_timeout)
     try:
         text = parser.parse_pdf(pdf_url)
     except Exception as e:
-        logger.debug("MinerU PDF fallback failed for %s: %s", arxiv_id, e)
+        logger.warning("MinerU PDF fallback failed for %s: %s", arxiv_id, e)
         return None
     if text and text.strip():
-        logger.debug("MinerU PDF text extracted for %s (%d chars)", arxiv_id, len(text))
+        logger.info("  MinerU PDF text extracted for %s (%d chars)", arxiv_id, len(text))
+        cache_root.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(text, encoding="utf-8")
         return text
-    logger.debug("MinerU PDF fallback returned empty text for %s", arxiv_id)
+    logger.info("  MinerU PDF fallback returned empty text for %s", arxiv_id)
     return None
 
 
@@ -631,6 +644,7 @@ def _apply_pdf_metadata_fallback(
     arxiv_id: str,
     timeout: int,
     use_mineru: bool = True,
+    mineru_poll_timeout: Optional[float] = None,
 ) -> bool:
     """Fill missing authors/affiliations from PDF parsing fallbacks."""
     if enriched.get("authors") and enriched.get("affiliations"):
@@ -639,7 +653,7 @@ def _apply_pdf_metadata_fallback(
     pdf_text = None
     source = ""
     if use_mineru:
-        pdf_text = _fetch_mineru_pdf_text(arxiv_id)
+        pdf_text = _fetch_mineru_pdf_text(arxiv_id, poll_timeout=mineru_poll_timeout)
         source = "MinerU"
     if not pdf_text:
         pdf_text = _fetch_pdf_text(arxiv_id, timeout)
@@ -850,7 +864,12 @@ def _dedup_affiliations(affs: List[str]) -> List[str]:
 # Public API
 # ---------------------------------------------------------------------------
 
-def enrich_paper(paper: Dict, timeout: int = 30) -> Dict:
+def enrich_paper(
+    paper: Dict,
+    timeout: int = 30,
+    mineru_poll_timeout: Optional[float] = None,
+    use_mineru_pdf_fallback: bool = True,
+) -> Dict:
     """Enrich a single paper with metadata from arXiv HTML.
 
     Args:
@@ -876,11 +895,17 @@ def enrich_paper(paper: Dict, timeout: int = 30) -> Dict:
                 enriched["authors"] = abs_meta["authors"]
             if abs_meta.get("affiliations") and not enriched.get("affiliations"):
                 enriched["affiliations"] = abs_meta["affiliations"]
-        _apply_pdf_metadata_fallback(enriched, arxiv_id, timeout)
+        _apply_pdf_metadata_fallback(
+            enriched,
+            arxiv_id,
+            timeout,
+            use_mineru=use_mineru_pdf_fallback,
+            mineru_poll_timeout=mineru_poll_timeout,
+        )
         paper["enriched"] = enriched
         return paper
 
-    enriched: Dict[str, Any] = {}
+    enriched: Dict[str, Any] = dict(paper.get("enriched", {}) or {})
 
     # Extract figure URL
     figure_url = _extract_figure_url(html, arxiv_id)
@@ -945,18 +970,37 @@ def enrich_paper(paper: Dict, timeout: int = 30) -> Dict:
 
     # PDF fallback: if authors or affiliations still empty, try PDF text extraction
     if not enriched.get("authors") or not enriched.get("affiliations"):
-        _apply_pdf_metadata_fallback(enriched, arxiv_id, timeout)
+        _apply_pdf_metadata_fallback(
+            enriched,
+            arxiv_id,
+            timeout,
+            use_mineru=use_mineru_pdf_fallback,
+            mineru_poll_timeout=mineru_poll_timeout,
+        )
 
     paper["enriched"] = enriched
     return paper
 
 
-async def _enrich_paper_async(paper: Dict, sem: asyncio.Semaphore, timeout: int = 30) -> Dict:
+async def _enrich_paper_async(
+    paper: Dict,
+    sem: asyncio.Semaphore,
+    timeout: int = 30,
+    mineru_poll_timeout: Optional[float] = None,
+    use_mineru_pdf_fallback: bool = True,
+) -> Dict:
     """异步包装 enrich_paper 调用，受 semaphore 限流。"""
     async with sem:
         loop = asyncio.get_running_loop()
         # 在线程池中运行同步的 enrich_paper
-        return await loop.run_in_executor(None, enrich_paper, paper, timeout)
+        return await loop.run_in_executor(
+            None,
+            enrich_paper,
+            paper,
+            timeout,
+            mineru_poll_timeout,
+            use_mineru_pdf_fallback,
+        )
 
 
 def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
@@ -977,16 +1021,25 @@ def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
     max_workers = enrichment_config.get("max_concurrent", 10)
     timeout = enrichment_config.get("request_timeout", 30)
     progress_interval = max(1.0, float(enrichment_config.get("progress_interval_seconds", 15)))
+    mineru_poll_timeout = max(1.0, float(enrichment_config.get("mineru_poll_timeout", 60)))
     extract_figures = enrichment_config.get("extract_figures", True)
     extract_affiliations = enrichment_config.get("extract_affiliations", True)
     extract_methods = enrichment_config.get("extract_methods", True)
     use_mineru_pdf_fallback = enrichment_config.get("use_mineru_pdf_fallback", True)
 
-    # Filter papers that need enrichment (have arxiv ID, not yet enriched)
+    # Filter papers that need enrichment (have arxiv ID, or have partial metadata)
     to_enrich = []
     for p in papers:
         arxiv_id = _extract_arxiv_id(p)
-        if arxiv_id and not p.get("enriched"):
+        if not arxiv_id:
+            continue
+        enriched = p.get("enriched") or {}
+        missing_affiliation_metadata = extract_affiliations and (
+            not enriched.get("authors") or not enriched.get("affiliations")
+        )
+        missing_method_metadata = extract_methods and not enriched.get("method_names")
+        missing_figure_metadata = extract_figures and not enriched.get("figure_url")
+        if not enriched or missing_affiliation_metadata or missing_method_metadata or missing_figure_metadata:
             to_enrich.append(p)
 
     if not to_enrich:
@@ -994,7 +1047,7 @@ def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
         return papers
 
     if use_mineru_pdf_fallback:
-        logger.info("PDF fallback order: MinerU -> pdftotext")
+        logger.info("PDF fallback order: MinerU -> pdftotext (MinerU timeout %.0fs)", mineru_poll_timeout)
     elif not shutil.which("pdftotext"):
         logger.info("PDF fallback dependency missing: pdftotext; HTML/abs/TeX enrichment will still run")
     logger.info(
@@ -1007,7 +1060,18 @@ def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
     # 使用 asyncio 运行
     async def _run():
         sem = asyncio.Semaphore(max_workers)
-        tasks = {asyncio.create_task(_enrich_paper_async(p, sem, timeout)) for p in to_enrich}
+        tasks = {
+            asyncio.create_task(
+                _enrich_paper_async(
+                    p,
+                    sem,
+                    timeout,
+                    mineru_poll_timeout,
+                    use_mineru_pdf_fallback,
+                )
+            )
+            for p in to_enrich
+        }
         pending = set(tasks)
         results = []
         completed = 0
@@ -1047,7 +1111,20 @@ def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
     results = asyncio.run(_run())
 
     enriched_count = sum(1 for r in results if r and r.get("enriched"))
-    logger.info("富化完成: %d/%d 篇成功", enriched_count, len(to_enrich))
+    complete_affiliation_count = sum(
+        1
+        for r in results
+        if r
+        and (r.get("enriched") or {}).get("authors")
+        and (r.get("enriched") or {}).get("affiliations")
+    )
+    logger.info(
+        "富化完成: %d/%d 篇有 enriched；%d/%d 篇作者+机构完整",
+        enriched_count,
+        len(to_enrich),
+        complete_affiliation_count,
+        len(to_enrich),
+    )
     return papers
 
 

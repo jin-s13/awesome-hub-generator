@@ -2,6 +2,7 @@ reference/
 node_modules/
 dist/
 .astro/
+.cache/
 .env
 .env.secrets
 .DS_Store

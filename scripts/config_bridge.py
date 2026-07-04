@@ -15,6 +15,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_DIR = PROJECT_ROOT / "tmp" / "research-runtime"
 RUNTIME_CONFIG_PATH = RUNTIME_DIR / "config.json"
 RUNTIME_ENV_PATH = RUNTIME_DIR / ".env"
+OFFICIAL_MINERU_BASE_URL = "https://mineru.net/api/v4"
+
+
+def _env_override(name: str) -> Optional[str]:
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
 
 
 def _should_force_official_mineru() -> bool:
@@ -90,10 +99,18 @@ def awesome_to_runtime_config(awesome_config: Dict[str, Any]) -> Dict[str, Any]:
 
     # --- pdf_parser ---
     pdf_parser_mode = deep_analysis.get("pdf_parser", "pymupdf")
-    mineru_base_url = deep_analysis.get("mineru_base_url", "https://mineru.net/api/v4")
+    mineru_base_url = deep_analysis.get("mineru_base_url", OFFICIAL_MINERU_BASE_URL)
     mineru_api_mode = deep_analysis.get("mineru_api_mode", "auto")
+    env_mineru_api_mode = _env_override("MINERU_API_MODE")
+    env_mineru_base_url = _env_override("MINERU_BASE_URL")
+    if env_mineru_api_mode:
+        mineru_api_mode = env_mineru_api_mode
+    if env_mineru_base_url:
+        mineru_base_url = env_mineru_base_url
+    if str(mineru_api_mode).strip().lower() == "official":
+        mineru_base_url = OFFICIAL_MINERU_BASE_URL
     if _should_force_official_mineru():
-        mineru_base_url = "https://mineru.net/api/v4"
+        mineru_base_url = OFFICIAL_MINERU_BASE_URL
         mineru_api_mode = "official"
 
     # --- keyword_tracker ---
