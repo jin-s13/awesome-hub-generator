@@ -130,12 +130,22 @@ Common keys:
 | `ARK_MODEL_NAME` | Optional | Fast scoring model |
 | `SMART_MODEL_NAME` | Optional | Deep analysis and synthesis model |
 | `ARK_SURVEY_MAX_TOKENS` | Optional | Max output tokens for bilingual literature-review synthesis |
-| `MINERU_API_KEY` | Optional | PDF parsing and figure/table extraction |
+| `MINERU_API_KEY` | Optional | PDF parsing for teaser extraction, figure/table extraction, and metadata fallback |
 | `OPENALEX_API_KEY` | Optional | Citation metadata |
 | `OPENALEX_MAILTO` | Optional | OpenAlex polite pool email |
 | `SEMANTIC_SCHOLAR_API_KEY` | Optional | Reference expansion |
 | `GH_TOKEN` | Optional local | GitHub discovery rate limits |
 | `GH_DISCOVERY_TOKEN` | Optional Actions | GitHub discovery token for workflows |
+
+System tools used by optional enrichment paths:
+
+| Tool | Required | Install | Purpose |
+| --- | --- | --- | --- |
+| `pdftotext` | Optional | macOS: `brew install poppler`; Ubuntu/Debian: `apt-get install poppler-utils` | Local PDF fallback for author and affiliation extraction when arXiv HTML/abs/TeX metadata is incomplete and MinerU is unavailable |
+
+If MinerU is configured, metadata enrichment uses MinerU before `pdftotext`.
+If both MinerU and `pdftotext` are unavailable, builds continue with
+HTML/abs/TeX metadata extraction and skip only the PDF fallback path.
 
 ### 4. Build the first version
 

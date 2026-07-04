@@ -65,6 +65,52 @@ GENERIC_DISCOVERY_TERMS = {
     "awesome",
 }
 CAD_ANCHOR_TERMS = {"cad", "brep", "b-rep", "csg", "nurbs", "cae", "cam", "parametric", "sketch", "extrusion"}
+SOURCE_ANCHOR_STOPWORDS = GENERIC_DISCOVERY_TERMS | {
+    "agent",
+    "agents",
+    "benchmark",
+    "benchmarks",
+    "code",
+    "collection",
+    "collections",
+    "curated",
+    "data",
+    "dataset",
+    "datasets",
+    "demo",
+    "guide",
+    "guides",
+    "hub",
+    "implementation",
+    "implementations",
+    "index",
+    "library",
+    "libraries",
+    "project",
+    "projects",
+    "repo",
+    "repository",
+    "research",
+    "software",
+    "system",
+    "systems",
+}
+COMMON_SINGLE_TOKEN_ANCHORS = {
+    "automation",
+    "autonomous",
+    "browser",
+    "desktop",
+    "environment",
+    "environments",
+    "frontend",
+    "grounding",
+    "interface",
+    "interfaces",
+    "mobile",
+    "semantic",
+    "screen",
+    "visual",
+}
 DEFAULT_MAX_SEARCH_TERMS = 2
 
 
@@ -382,6 +428,79 @@ class GitHubDiscoverer:
         return terms
 
     @classmethod
+    def _source_anchor_terms(
+        cls,
+        keywords: List[str],
+        query_expansion: Optional[List[str]] = None,
+    ) -> tuple[set[str], set[str]]:
+        """Return stricter metadata anchors for admitting GitHub projects.
+
+        GitHub README search can retrieve huge generic repositories that happen
+        to mention a topic once. Admission should therefore depend on concise
+        repo metadata: exact domain phrases or strong non-generic tokens.
+        """
+        phrases: set[str] = set()
+        tokens: set[str] = set()
+        for term in cls._search_terms(keywords, query_expansion):
+            words = [word for word in term.split() if len(word) >= 2]
+            if not words:
+                continue
+            non_generic = [word for word in words if word not in SOURCE_ANCHOR_STOPWORDS]
+            if len(words) >= 2 and non_generic:
+                phrases.add(" ".join(words))
+                for index in range(len(words) - 1):
+                    left, right = words[index], words[index + 1]
+                    if left not in SOURCE_ANCHOR_STOPWORDS or right not in SOURCE_ANCHOR_STOPWORDS:
+                        phrases.add(f"{left} {right}")
+            elif non_generic:
+                tokens.update(non_generic)
+            tokens.update(word for word in non_generic if len(word) >= 3)
+        joined = " ".join(sorted(phrases | tokens))
+        if any(word in joined for word in ("evolution", "evolve", "evolving")):
+            phrases.update({"agent evolution", "self evolving", "self evolving agent", "self evolving agents"})
+            tokens.update({"evolution", "evolving"})
+        if any(word in joined for word in ("improvement", "improving", "improve")):
+            phrases.update({"self improvement", "self improving", "self improving agent", "self improving agents"})
+            tokens.update({"improvement", "improving"})
+        if "cad" in tokens:
+            tokens.update({"brep", "csg", "nurbs", "cae", "cam", "parametric", "sketch", "extrusion"})
+        return phrases, tokens
+
+    @classmethod
+    def source_has_domain_anchor(
+        cls,
+        source: SourceInfo,
+        keywords: List[str],
+        query_expansion: Optional[List[str]] = None,
+    ) -> bool:
+        """Whether repo metadata has enough domain evidence to be indexed."""
+        phrases, tokens = cls._source_anchor_terms(keywords, query_expansion)
+        if not phrases and not tokens:
+            return True
+
+        text = cls._source_text(source)
+        text_tokens = {token for token in text.split() if token}
+        compact = re.sub(r"[^a-z0-9]+", "", text)
+
+        for phrase in phrases:
+            if phrase in text:
+                return True
+            phrase_compact = phrase.replace(" ", "")
+            if len(phrase_compact) >= 5 and phrase_compact in compact:
+                return True
+
+        if CAD_ANCHOR_TERMS & tokens:
+            return bool((CAD_ANCHOR_TERMS & tokens) & text_tokens) or "brep" in compact
+
+        token_hits = {token for token in tokens if token in text_tokens or (len(token) >= 5 and token in compact)}
+        distinctive_hits = {
+            token
+            for token in token_hits
+            if len(token) >= 6 and token not in COMMON_SINGLE_TOKEN_ANCHORS
+        }
+        return bool(distinctive_hits and ("awesome" in text_tokens or len(distinctive_hits) >= 2))
+
+    @classmethod
     def _search_terms(cls, keywords: List[str], query_expansion: Optional[List[str]] = None) -> List[str]:
         """Terms used for GitHub API calls.
 
@@ -483,7 +602,14 @@ class GitHubDiscoverer:
             filtered = [
                 s
                 for s in candidates
-                if s.stars >= min_stars and (not search_terms or self.relevance_score(s, keywords, query_expansion) > 0)
+                if s.stars >= min_stars
+                and (
+                    not search_terms
+                    or (
+                        self.source_has_domain_anchor(s, keywords, query_expansion)
+                        and self.relevance_score(s, keywords, query_expansion) > 0
+                    )
+                )
             ]
             filtered = self.rank_sources(filtered, keywords, query_expansion)
             result = filtered[:max_sources]
@@ -551,7 +677,10 @@ class GitHubDiscoverer:
             name = item["full_name"]
             source = self._item_to_source(item)
             # awesome-list 召回量大，用 name/description/topics 的相关性过滤。
-            if self.relevance_score(source, keywords, query_expansion) > 0:
+            if (
+                self.source_has_domain_anchor(source, keywords, query_expansion)
+                and self.relevance_score(source, keywords, query_expansion) > 0
+            ):
                 if name not in seen:
                     seen.add(name)
                     candidates.append(source)

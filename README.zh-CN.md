@@ -112,12 +112,20 @@ cp .env.example .env
 | `ARK_MODEL_NAME` | 可选 | 快速评分模型 |
 | `SMART_MODEL_NAME` | 可选 | 深度分析和综述归纳模型 |
 | `ARK_SURVEY_MAX_TOKENS` | 可选 | 文献综述生成的最大输出 token |
-| `MINERU_API_KEY` | 可选 | PDF 解析和图表抽取 |
+| `MINERU_API_KEY` | 可选 | teaser 抽取、图表抽取和元数据 fallback 的 PDF 解析 |
 | `OPENALEX_API_KEY` | 可选 | 引用元数据 |
 | `OPENALEX_MAILTO` | 可选 | OpenAlex polite pool 邮箱 |
 | `SEMANTIC_SCHOLAR_API_KEY` | 可选 | 引文和参考文献扩展 |
 | `GH_TOKEN` | 本地可选 | GitHub discovery 限流提升 |
 | `GH_DISCOVERY_TOKEN` | Actions 可选 | GitHub Actions 中的 GitHub discovery token |
+
+可选富化路径会用到的系统工具：
+
+| 工具 | 是否必需 | 安装方式 | 用途 |
+| --- | --- | --- | --- |
+| `pdftotext` | 可选 | macOS: `brew install poppler`; Ubuntu/Debian: `apt-get install poppler-utils` | 当 arXiv HTML/abs/TeX 元数据不完整且 MinerU 不可用时，用本地 PDF fallback 抽取作者和机构信息 |
+
+如果配置了 MinerU，元数据富化会优先使用 MinerU，再回退到 `pdftotext`。如果 MinerU 和 `pdftotext` 都不可用，构建仍会继续使用 HTML/abs/TeX 元数据富化，并只跳过 PDF fallback 路径。
 
 ### 4. 构建第一版
 

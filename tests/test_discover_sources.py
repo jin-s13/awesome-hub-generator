@@ -249,7 +249,6 @@ def test_discover_ranks_relevant_awesome_repos_above_generic_high_star_repos(mon
     assert [source.full_name for source in sources] == [
         "EvoAgentX/Awesome-Self-Evolving-Agents",
         "EvoMap/awesome-agent-evolution",
-        "josephmisiti/awesome-machine-learning",
     ]
 
 
@@ -305,3 +304,66 @@ def test_discover_does_not_query_auto_derived_ranking_terms(monkeypatch):
     assert "agent evolution" in joined
     assert "self evolving agents" not in joined
     assert "llm agents" not in joined
+
+
+def test_source_domain_anchor_keeps_gui_agent_sources_and_rejects_generic_repos():
+    keywords = [
+        "GUI agent",
+        "computer use agent",
+        "screen grounding",
+        "browser agent",
+        "mobile agent",
+    ]
+    query_expansion = [
+        "OSWorld",
+        "WebArena",
+        "AndroidWorld",
+        "Mind2Web",
+        "MiniWoB",
+        "WebVoyager",
+    ]
+    relevant_sources = [
+        SourceInfo(
+            full_name="ZJU-REAL/Awesome-GUI-Agents",
+            html_url="https://github.com/ZJU-REAL/Awesome-GUI-Agents",
+            stars=1000,
+            description="A curated list of GUI agents and screen grounding papers",
+            default_branch="main",
+            topics=["awesome-list", "gui-agents", "computer-use"],
+        ),
+        SourceInfo(
+            full_name="ranpox/awesome-computer-use",
+            html_url="https://github.com/ranpox/awesome-computer-use",
+            stars=300,
+            description="Awesome computer use agents and automation projects",
+            default_branch="main",
+            topics=["computer-use", "ai-agents"],
+        ),
+    ]
+    irrelevant_sources = [
+        SourceInfo(
+            full_name="cirosantilli/china-dictatorship",
+            html_url="https://github.com/cirosantilli/china-dictatorship",
+            stars=9000,
+            description="A large political and general programming resource collection",
+            default_branch="main",
+            topics=["awesome-list", "china", "programming"],
+        ),
+        SourceInfo(
+            full_name="gege-circle/.github",
+            html_url="https://github.com/gege-circle/.github",
+            stars=3000,
+            description="Community resources for Vue, frontend, mobile browser UI, bilibili, and VTuber projects",
+            default_branch="main",
+            topics=["vue", "frontend", "bilibili", "vtuber"],
+        ),
+    ]
+
+    assert all(
+        GitHubDiscoverer.source_has_domain_anchor(source, keywords, query_expansion)
+        for source in relevant_sources
+    )
+    assert not any(
+        GitHubDiscoverer.source_has_domain_anchor(source, keywords, query_expansion)
+        for source in irrelevant_sources
+    )

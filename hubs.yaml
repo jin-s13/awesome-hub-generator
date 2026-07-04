@@ -24,3 +24,10 @@ hubs:
     repo: git@github.com:jin-s13/awesome-auto-research-hub.git
     branch: main
     site_url: https://jin-s13.github.io/awesome-auto-research-hub/en
+
+  - name: awesome-gui-agent-hub
+    title: Awesome GUI Agent Hub
+    path: .local/awesome-gui-agent-hub
+    repo: git@github.com:jin-s13/awesome-gui-agent-hub.git
+    branch: main
+    site_url: https://jin-s13.github.io/awesome-gui-agent-hub/en

@@ -28,6 +28,7 @@ import io
 import logging
 import os
 import re
+import shutil
 import sys
 import tarfile
 import time
@@ -53,6 +54,8 @@ for _env_path in [SITE_DIR / ".env", ROOT / ".env"]:
 DATA_DIR = Path(os.environ.get("HUB_DATA_DIR", str(SITE_DIR / ".local/data")))
 
 logger = logging.getLogger("enrich_metadata")
+_PDFTOTEXT_WARNING_EMITTED = False
+_MINERU_UNCONFIGURED_LOGGED = False
 
 # arXiv ID regex
 _ARXIV_ID_RE = re.compile(r"arxiv\.org/(?:abs|html|pdf)/(\d+\.\d+)")
@@ -540,6 +543,17 @@ def _fetch_pdf_text(arxiv_id: str, timeout: int = 60) -> Optional[str]:
     import urllib.request
     import subprocess
 
+    global _PDFTOTEXT_WARNING_EMITTED
+    pdftotext_path = shutil.which("pdftotext")
+    if not pdftotext_path:
+        if not _PDFTOTEXT_WARNING_EMITTED:
+            logger.warning(
+                "pdftotext not found; skipping PDF fallback metadata extraction. "
+                "Install Poppler (macOS: brew install poppler; Ubuntu/Debian: apt-get install poppler-utils)."
+            )
+            _PDFTOTEXT_WARNING_EMITTED = True
+        return None
+
     url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
     req = urllib.request.Request(
         url, headers={"User-Agent": "awesome-hub-generator/1.0"}
@@ -557,7 +571,7 @@ def _fetch_pdf_text(arxiv_id: str, timeout: int = 60) -> Optional[str]:
             tmp.write(pdf_data)
             tmp.flush()
             result = subprocess.run(
-                ["pdftotext", "-l", "2", tmp.name, "-"],
+                [pdftotext_path, "-l", "2", tmp.name, "-"],
                 capture_output=True, timeout=30, text=True,
             )
             if result.returncode == 0 and result.stdout.strip():
@@ -568,7 +582,12 @@ def _fetch_pdf_text(arxiv_id: str, timeout: int = 60) -> Optional[str]:
                 logger.debug("pdftotext returned empty or error for %s", arxiv_id)
                 return None
     except FileNotFoundError:
-        logger.warning("pdftotext not found (install poppler-utils)")
+        if not _PDFTOTEXT_WARNING_EMITTED:
+            logger.warning(
+                "pdftotext disappeared during PDF extraction; install Poppler "
+                "(macOS: brew install poppler; Ubuntu/Debian: apt-get install poppler-utils)."
+            )
+            _PDFTOTEXT_WARNING_EMITTED = True
         return None
     except subprocess.TimeoutExpired:
         logger.debug("pdftotext timeout for %s", arxiv_id)
@@ -576,6 +595,71 @@ def _fetch_pdf_text(arxiv_id: str, timeout: int = 60) -> Optional[str]:
     except Exception as e:
         logger.debug("PDF text extraction error for %s: %s", arxiv_id, e)
         return None
+
+
+def _fetch_mineru_pdf_text(arxiv_id: str) -> Optional[str]:
+    """Parse an arXiv PDF with MinerU and return markdown/text content."""
+    global _MINERU_UNCONFIGURED_LOGGED
+    try:
+        from scripts.research_runtime import MineruParser
+    except Exception as e:
+        logger.debug("MinerU parser unavailable for %s: %s", arxiv_id, e)
+        return None
+
+    parser = MineruParser()
+    if not parser.is_configured():
+        if not _MINERU_UNCONFIGURED_LOGGED:
+            logger.info("MinerU PDF fallback is not configured; set MINERU_API_KEY or local MINERU_BASE_URL to enable it")
+            _MINERU_UNCONFIGURED_LOGGED = True
+        return None
+
+    pdf_url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+    try:
+        text = parser.parse_pdf(pdf_url)
+    except Exception as e:
+        logger.debug("MinerU PDF fallback failed for %s: %s", arxiv_id, e)
+        return None
+    if text and text.strip():
+        logger.debug("MinerU PDF text extracted for %s (%d chars)", arxiv_id, len(text))
+        return text
+    logger.debug("MinerU PDF fallback returned empty text for %s", arxiv_id)
+    return None
+
+
+def _apply_pdf_metadata_fallback(
+    enriched: Dict[str, Any],
+    arxiv_id: str,
+    timeout: int,
+    use_mineru: bool = True,
+) -> bool:
+    """Fill missing authors/affiliations from PDF parsing fallbacks."""
+    if enriched.get("authors") and enriched.get("affiliations"):
+        return False
+
+    pdf_text = None
+    source = ""
+    if use_mineru:
+        pdf_text = _fetch_mineru_pdf_text(arxiv_id)
+        source = "MinerU"
+    if not pdf_text:
+        pdf_text = _fetch_pdf_text(arxiv_id, timeout)
+        source = "pdftotext"
+
+    if not pdf_text:
+        logger.debug("PDF fallback failed for %s", arxiv_id)
+        return False
+
+    pdf_meta = _extract_affiliations_from_pdf(pdf_text)
+    updated = False
+    if pdf_meta.get("authors") and not enriched.get("authors"):
+        enriched["authors"] = pdf_meta["authors"]
+        updated = True
+        logger.debug("%s fallback authors for %s: %s", source, arxiv_id, pdf_meta["authors"])
+    if pdf_meta.get("affiliations") and not enriched.get("affiliations"):
+        enriched["affiliations"] = pdf_meta["affiliations"]
+        updated = True
+        logger.debug("%s fallback affiliations for %s: %s", source, arxiv_id, pdf_meta["affiliations"])
+    return updated
 
 
 def _extract_affiliations_from_pdf(text: str) -> Dict[str, Any]:
@@ -786,13 +870,14 @@ def enrich_paper(paper: Dict, timeout: int = 30) -> Dict:
     if not html or len(html) < 1000:
         # Try abs page as fallback
         abs_meta = _fetch_abs_meta(arxiv_id, timeout)
+        enriched = paper.get("enriched", {})
         if abs_meta:
-            enriched = paper.get("enriched", {})
             if abs_meta.get("authors") and not enriched.get("authors"):
                 enriched["authors"] = abs_meta["authors"]
             if abs_meta.get("affiliations") and not enriched.get("affiliations"):
                 enriched["affiliations"] = abs_meta["affiliations"]
-            paper["enriched"] = enriched
+        _apply_pdf_metadata_fallback(enriched, arxiv_id, timeout)
+        paper["enriched"] = enriched
         return paper
 
     enriched: Dict[str, Any] = {}
@@ -860,17 +945,7 @@ def enrich_paper(paper: Dict, timeout: int = 30) -> Dict:
 
     # PDF fallback: if authors or affiliations still empty, try PDF text extraction
     if not enriched.get("authors") or not enriched.get("affiliations"):
-        pdf_text = _fetch_pdf_text(arxiv_id, timeout)
-        if pdf_text:
-            pdf_meta = _extract_affiliations_from_pdf(pdf_text)
-            if pdf_meta.get("authors") and not enriched.get("authors"):
-                enriched["authors"] = pdf_meta["authors"]
-                logger.debug("PDF fallback authors for %s: %s", arxiv_id, pdf_meta["authors"])
-            if pdf_meta.get("affiliations") and not enriched.get("affiliations"):
-                enriched["affiliations"] = pdf_meta["affiliations"]
-                logger.debug("PDF fallback affiliations for %s: %s", arxiv_id, pdf_meta["affiliations"])
-        else:
-            logger.debug("PDF fallback failed for %s", arxiv_id)
+        _apply_pdf_metadata_fallback(enriched, arxiv_id, timeout)
 
     paper["enriched"] = enriched
     return paper
@@ -901,9 +976,11 @@ def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
 
     max_workers = enrichment_config.get("max_concurrent", 10)
     timeout = enrichment_config.get("request_timeout", 30)
+    progress_interval = max(1.0, float(enrichment_config.get("progress_interval_seconds", 15)))
     extract_figures = enrichment_config.get("extract_figures", True)
     extract_affiliations = enrichment_config.get("extract_affiliations", True)
     extract_methods = enrichment_config.get("extract_methods", True)
+    use_mineru_pdf_fallback = enrichment_config.get("use_mineru_pdf_fallback", True)
 
     # Filter papers that need enrichment (have arxiv ID, not yet enriched)
     to_enrich = []
@@ -916,22 +993,55 @@ def enrich_papers(papers: List[Dict], config: dict) -> List[Dict]:
         logger.info("没有需要富化的论文（无 arXiv ID）")
         return papers
 
-    logger.info("富化 %d 篇论文（并发 %d）...", len(to_enrich), max_workers)
+    if use_mineru_pdf_fallback:
+        logger.info("PDF fallback order: MinerU -> pdftotext")
+    elif not shutil.which("pdftotext"):
+        logger.info("PDF fallback dependency missing: pdftotext; HTML/abs/TeX enrichment will still run")
+    logger.info(
+        "富化 %d 篇论文（并发 %d，心跳 %.0fs）...",
+        len(to_enrich),
+        max_workers,
+        progress_interval,
+    )
 
     # 使用 asyncio 运行
     async def _run():
         sem = asyncio.Semaphore(max_workers)
-        tasks = [_enrich_paper_async(p, sem, timeout) for p in to_enrich]
+        tasks = {asyncio.create_task(_enrich_paper_async(p, sem, timeout)) for p in to_enrich}
+        pending = set(tasks)
         results = []
-        for i, coro in enumerate(asyncio.as_completed(tasks), 1):
-            try:
-                result = await coro
-                results.append(result)
-                if i % 10 == 0:
-                    logger.info("  进度: %d/%d", i, len(to_enrich))
-            except Exception as e:
-                logger.warning("富化失败: %s", e)
-                results.append(None)
+        completed = 0
+        started_at = time.monotonic()
+        last_progress = started_at
+        total = len(to_enrich)
+        while pending:
+            done, pending = await asyncio.wait(
+                pending,
+                timeout=progress_interval,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            now = time.monotonic()
+            if not done:
+                logger.info(
+                    "  等待中: %d/%d 完成，%d 个任务仍在运行（已 %.0fs）",
+                    completed,
+                    total,
+                    len(pending),
+                    now - started_at,
+                )
+                last_progress = now
+                continue
+            for task in done:
+                try:
+                    result = await task
+                    results.append(result)
+                except Exception as e:
+                    logger.warning("富化失败: %s", e)
+                    results.append(None)
+                completed += 1
+            if completed == total or completed % 5 == 0 or now - last_progress >= progress_interval:
+                logger.info("  进度: %d/%d（剩余 %d）", completed, total, len(pending))
+                last_progress = now
         return results
 
     results = asyncio.run(_run())
