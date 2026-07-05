@@ -94,6 +94,7 @@ for (const p of papers) {
 const topKeywords = Object.entries(keywordScoreAgg)
   .sort(([, a], [, b]) => b.total - a.total)
   .slice(0, 20);
+const keywordScoredPaperCount = papers.filter((p) => p.score?.keyword_scores).length;
 
 // Aggregate read-first score components
 const componentAgg: Record<string, { count: number; total: number }> = {};
@@ -109,6 +110,7 @@ for (const p of papers) {
 const topComponents = Object.entries(componentAgg)
   .map(([key, value]) => [key, { ...value, average: value.total / Math.max(value.count, 1) }] as const)
   .sort(([, a], [, b]) => b.average - a.average);
+const componentScoredPaperCount = papers.filter((p) => p.score?.components).length;
 
 const maxTagCount = Math.max(...topTags.map(([, c]) => c), 1);
 const maxKeywordTotal = Math.max(...topKeywords.map(([, v]) => v.total), 1);
@@ -136,9 +138,15 @@ const maxYearCount = Math.max(...yearEntries.map(([, c]) => c), 1);
   {topKeywords.length > 0 && (
     <section class="trend-section">
       <h2>{_t('trends.keywordScoreTitle')}</h2>
-      <p class="trend-subtitle">{_t('trends.keywordScoreSubtitle')}</p>
+      <p class="trend-subtitle">
+        {_t('trends.keywordScoreSubtitle')}
+        {' '}
+        {lang === 'zh'
+          ? `基于 ${keywordScoredPaperCount} 篇有关键词评分的论文；条形表示累计相关性分。`
+          : `Based on ${keywordScoredPaperCount} papers with keyword scores; bars show cumulative relevance.`}
+      </p>
       <div class="trend-chart">
-        {topKeywords.map(([kw, { count, total }]) => (
+        {topKeywords.map(([kw, { total }]) => (
           <div class="trend-bar-row">
             <span class="trend-label">{kw}</span>
             <div class="trend-bar-track">
@@ -148,7 +156,6 @@ const maxYearCount = Math.max(...yearEntries.map(([, c]) => c), 1);
               ></div>
             </div>
             <span class="trend-value">{total.toFixed(1)}</span>
-            <span class="trend-count">({count} {_t('trends.papers')})</span>
           </div>
         ))}
       </div>
@@ -160,11 +167,11 @@ const maxYearCount = Math.max(...yearEntries.map(([, c]) => c), 1);
       <h2>{lang === 'zh' ? 'Read-first 组件趋势' : 'Read-first component trends'}</h2>
       <p class="trend-subtitle">
         {lang === 'zh'
-          ? '按论文评分组件聚合的平均信号，帮助判断当前索引强在哪里。'
-          : 'Average score-component signals across ranked papers.'}
+          ? `按 ${componentScoredPaperCount} 篇论文的评分组件聚合平均信号，帮助判断当前索引强在哪里。`
+          : `Average score-component signals across ${componentScoredPaperCount} ranked papers.`}
       </p>
       <div class="trend-chart">
-        {topComponents.map(([component, { count, average }]) => (
+        {topComponents.map(([component, { average }]) => (
           <div class="trend-bar-row">
             <span class="trend-label">{component.replace(/_/g, ' ')}</span>
             <div class="trend-bar-track">
@@ -174,7 +181,6 @@ const maxYearCount = Math.max(...yearEntries.map(([, c]) => c), 1);
               ></div>
             </div>
             <span class="trend-value">{average.toFixed(1)}</span>
-            <span class="trend-count">({count} {_t('trends.papers')})</span>
           </div>
         ))}
       </div>
@@ -277,10 +283,5 @@ const maxYearCount = Math.max(...yearEntries.map(([, c]) => c), 1);
     font-family: var(--font-mono);
     min-width: 40px;
     color: var(--color-text);
-  }
-  .trend-count {
-    font-size: 12px;
-    color: var(--color-text-muted);
-    min-width: 60px;
   }
 </style>

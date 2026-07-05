@@ -27,12 +27,25 @@ from scripts.repo_readme import write_repo_files
 TRACKED_PATHS = [
     "awesome.yaml",
     "README.md",
+    "README.zh-CN.md",
     "AWESOME.md",
     ".gitignore",
     ".github/workflows/daily-update.yml",
     "data",
     "assets",
     "resource",
+]
+
+TRACKED_DATA_FILES = [
+    "datasets.yaml",
+    "paper_taxonomy.yaml",
+    "papers.yaml",
+    "projects.yaml",
+    "research_runs.yaml",
+    "resources.yaml",
+    "survey_jobs.yaml",
+    "surveys.yaml",
+    "taxonomy.yaml",
 ]
 
 DOWNSTREAM_GITIGNORE = """# Generated website and local build output
@@ -243,7 +256,19 @@ def configure_pages(repo: RepoInfo) -> None:
 def stage_upload_paths(hub_dir: Path) -> None:
     run_cmd(["git", "-C", str(hub_dir), "rm", "-r", "--cached", "--ignore-unmatch", "website"])
     run_cmd(["git", "-C", str(hub_dir), "rm", "--cached", "--ignore-unmatch", "data/tools.yaml"])
-    run_cmd(["git", "-C", str(hub_dir), "add", "-f", *TRACKED_PATHS])
+    data_files = [f"data/{filename}" for filename in TRACKED_DATA_FILES if (hub_dir / "data" / filename).exists()]
+    paths = [
+        "awesome.yaml",
+        "README.md",
+        "README.zh-CN.md",
+        "AWESOME.md",
+        ".gitignore",
+        ".github/workflows/daily-update.yml",
+        *data_files,
+        "assets",
+        "resource",
+    ]
+    run_cmd(["git", "-C", str(hub_dir), "add", "-f", *paths])
 
 
 def commit_if_requested(hub_dir: Path, message: str) -> bool:
