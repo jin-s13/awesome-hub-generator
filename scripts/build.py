@@ -445,7 +445,7 @@ def sync_unified_paper_sources(
         else:
             print(f"[build] {name} source: {summary.get('count', 0)} papers")
     if section_enabled(config, "projects") and result.get("projects"):
-        total_projects = save_projects_yaml(data_dir, result["projects"])
+        total_projects = save_projects_yaml(data_dir, result["projects"], config=config)
         print(f"[build] GitHub projects indexed: {total_projects}")
 
     papers = _syncable_papers(result.get("papers", []))
@@ -658,7 +658,7 @@ def discover_and_ingest(config: dict, data_dir: Path = None) -> int:
         return 0
 
     from sync import load_yaml, save_yaml, deduplicate
-    from scripts.paper_sources import github_source_to_project
+    from scripts.paper_sources import filter_projects_for_config, github_source_to_project
 
     root_data_dir = data_dir
     root_data_dir.mkdir(parents=True, exist_ok=True)
@@ -745,6 +745,9 @@ def discover_and_ingest(config: dict, data_dir: Path = None) -> int:
     if total_ingested > 0 or existing_datasets or existing_projects:
         # 去重保存 datasets/projects
         _dedupe_and_save(datasets_yaml, existing_datasets, ["name"])
+        existing_projects, removed_projects = filter_projects_for_config(existing_projects, config)
+        if removed_projects:
+            print(f"[build] Projects 过滤 {len(removed_projects)} 个不相关 GitHub 项目")
         _dedupe_and_save(projects_yaml, existing_projects, ["name"])
 
     print(f"[build] Phase 1 完成，共吸纳 {total_ingested} 篇论文")

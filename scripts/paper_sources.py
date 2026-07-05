@@ -8,6 +8,7 @@ papers.yaml. Network failures are recorded per source and do not abort the run.
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 import re
 import sys
 import urllib.parse
@@ -21,6 +22,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 
 SOURCE_NAMES = ("arxiv", "huggingface", "awesome", "alphaxiv")
+logger = logging.getLogger("paper_sources")
 
 
 def _research(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -176,7 +178,71 @@ def merge_projects(existing: Iterable[Dict[str, Any]], incoming: Iterable[Dict[s
     )
 
 
-def save_projects_yaml(data_dir: Path, projects: Iterable[Dict[str, Any]]) -> int:
+def _project_to_source_info(project: Dict[str, Any]):
+    from scripts.discover_sources import SourceInfo
+
+    links = project.get("links") if isinstance(project.get("links"), dict) else {}
+    github = str(links.get("github") or links.get("repo") or "").strip().rstrip("/")
+    full_name = ""
+    if github:
+        parsed = urllib.parse.urlparse(github)
+        if parsed.netloc.lower().endswith("github.com"):
+            parts = [part for part in parsed.path.strip("/").split("/") if part]
+            if len(parts) >= 2:
+                full_name = f"{parts[0]}/{parts[1]}"
+    if not full_name:
+        for source in project.get("sources") or []:
+            if isinstance(source, dict) and str(source.get("repo") or "").count("/") >= 1:
+                full_name = str(source["repo"]).strip()
+                break
+    repo_name = full_name or str(project.get("name") or "")
+    return SourceInfo(
+        full_name=repo_name,
+        html_url=github,
+        stars=int(project.get("stars") or 0),
+        description=str(project.get("description") or ""),
+        default_branch="main",
+        topics=[str(tag) for tag in project.get("tags") or [] if str(tag).strip()],
+    )
+
+
+def filter_projects_for_config(
+    projects: Iterable[Dict[str, Any]],
+    config: Dict[str, Any] | None,
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Filter GitHub projects against the current hub research anchors."""
+    if not config:
+        return list(projects), []
+    research = _research(config)
+    keywords = [
+        *[str(item) for item in research.get("keywords", [])],
+        *[str(item) for item in research.get("domain_boost_keywords", [])],
+    ]
+    auto = research.get("auto_discover", {}) if isinstance(research.get("auto_discover", {}), dict) else {}
+    query_expansion = auto.get("query_expansion", [])
+    if not keywords and not query_expansion:
+        return list(projects), []
+
+    from scripts.discover_sources import GitHubDiscoverer
+
+    kept: List[Dict[str, Any]] = []
+    removed: List[Dict[str, Any]] = []
+    for project in projects:
+        if not isinstance(project, dict):
+            continue
+        source = _project_to_source_info(project)
+        relevant = (
+            GitHubDiscoverer.source_has_domain_anchor(source, keywords, query_expansion)
+            and GitHubDiscoverer.relevance_score(source, keywords, query_expansion) > 0
+        )
+        if relevant:
+            kept.append(project)
+        else:
+            removed.append(project)
+    return kept, removed
+
+
+def save_projects_yaml(data_dir: Path, projects: Iterable[Dict[str, Any]], config: Dict[str, Any] | None = None) -> int:
     """Merge projects into data/projects.yaml and return the resulting count."""
     import yaml
 
@@ -186,6 +252,17 @@ def save_projects_yaml(data_dir: Path, projects: Iterable[Dict[str, Any]]) -> in
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
         existing = data if isinstance(data, list) else []
     merged = merge_projects(existing, projects)
+    merged, removed = filter_projects_for_config(merged, config)
+    if removed:
+        logger.warning(
+            "PROJECT RELEVANCE FILTER: removed %s stale or unrelated GitHub projects from %s",
+            len(removed),
+            path,
+        )
+        for project in removed[:20]:
+            logger.warning("  removed unrelated project: %s", project.get("name") or project.get("id"))
+        if len(removed) > 20:
+            logger.warning("  ... and %s more unrelated projects", len(removed) - 20)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         yaml.dump(merged, allow_unicode=True, sort_keys=False, default_flow_style=False),

@@ -254,6 +254,60 @@ def test_collect_paper_sources_records_nonfatal_source_errors(monkeypatch):
     assert "temporary arxiv outage" in result["sources"]["arxiv"]["error"]
 
 
+def test_save_projects_yaml_prunes_stale_projects_against_current_research_config(tmp_path):
+    import yaml
+
+    from scripts.paper_sources import save_projects_yaml
+
+    path = tmp_path / "projects.yaml"
+    path.write_text(
+        yaml.dump(
+            [
+                {
+                    "name": "build-your-own-x",
+                    "description": "Master programming by recreating your favorite technologies from scratch.",
+                    "tags": ["awesome-list", "programming", "tutorials"],
+                    "stars": 522201,
+                    "links": {"github": "https://github.com/codecrafters-io/build-your-own-x"},
+                },
+                {
+                    "name": "Awesome-CAD",
+                    "description": "A list of awesome Computer-Aided Design (CAD) papers",
+                    "tags": ["awesome", "cad", "computer-vision", "deep-learning"],
+                    "stars": 328,
+                    "links": {"github": "https://github.com/bertjiazheng/Awesome-CAD"},
+                },
+            ],
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    count = save_projects_yaml(
+        tmp_path,
+        [
+            {
+                "name": "Awesome-Neural-CAD",
+                "description": "A curated list of awesome Neural Computer-Aided Design (CAD) papers.",
+                "tags": ["3d-models", "aigc", "awesome-list", "cad"],
+                "stars": 195,
+                "links": {"github": "https://github.com/BunnySoCrazy/Awesome-Neural-CAD"},
+            }
+        ],
+        config={
+            "research": {
+                "keywords": ["AI for CAD", "computer-aided design", "B-Rep", "CSG"],
+                "domain_boost_keywords": ["neural CAD", "generative CAD", "parametric design"],
+            }
+        },
+    )
+
+    projects = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert count == 2
+    assert [project["name"] for project in projects] == ["Awesome-CAD", "Awesome-Neural-CAD"]
+
+
 def test_fetch_awesome_source_uses_configured_repos_without_auto_discover(monkeypatch):
     from scripts.discover_sources import SourceInfo
     from scripts.paper_sources import fetch_awesome_source

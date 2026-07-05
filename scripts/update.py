@@ -155,7 +155,7 @@ def collect_sources_to_pool(config: dict, pool, search_days: int):
         logger.info(f"Unified sources: +{added} candidates from {len(papers)} merged papers")
     if section_enabled(config, "projects") and result.get("projects"):
         data_dir = Path(os.environ.get("HUB_DATA_DIR", str(SITE_DIR / ".local/data")))
-        total_projects = save_projects_yaml(data_dir, result["projects"])
+        total_projects = save_projects_yaml(data_dir, result["projects"], config=config)
         logger.info("GitHub projects indexed: %s", total_projects)
 
 
