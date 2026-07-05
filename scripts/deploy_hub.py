@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.repo_readme import write_repo_files
+from scripts.asset_prune import prune_public_paper_assets
 
 
 TRACKED_PATHS = [
@@ -256,6 +257,20 @@ def configure_pages(repo: RepoInfo) -> None:
 def stage_upload_paths(hub_dir: Path) -> None:
     run_cmd(["git", "-C", str(hub_dir), "rm", "-r", "--cached", "--ignore-unmatch", "website"])
     run_cmd(["git", "-C", str(hub_dir), "rm", "--cached", "--ignore-unmatch", "data/tools.yaml"])
+    run_cmd(
+        [
+            "git",
+            "-C",
+            str(hub_dir),
+            "rm",
+            "--cached",
+            "--ignore-unmatch",
+            "data/candidates.db",
+            "data/llm_cache.db",
+            "data/github_discovery_cache.json",
+        ]
+    )
+    prune_public_paper_assets(hub_dir / "data", hub_dir / "assets" / "papers")
     data_files = [f"data/{filename}" for filename in TRACKED_DATA_FILES if (hub_dir / "data" / filename).exists()]
     paths = [
         "awesome.yaml",

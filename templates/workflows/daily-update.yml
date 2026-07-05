@@ -176,7 +176,27 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f data/ assets/ resource/ README.md AWESOME.md || true
+          git rm --cached --ignore-unmatch \
+            data/candidates.db \
+            data/llm_cache.db \
+            data/github_discovery_cache.json \
+            data/github_*cache*.json || true
+          git add -u assets/ data/ resource/ README.md README.zh-CN.md AWESOME.md || true
+          git add -f \
+            data/datasets.yaml \
+            data/paper_taxonomy.yaml \
+            data/papers.yaml \
+            data/projects.yaml \
+            data/research_runs.yaml \
+            data/resources.yaml \
+            data/survey_jobs.yaml \
+            data/surveys.yaml \
+            data/taxonomy.yaml \
+            assets/ \
+            resource/ \
+            README.md \
+            README.zh-CN.md \
+            AWESOME.md || true
           if git diff --staged --quiet; then
             echo "No data changes to commit"
           else

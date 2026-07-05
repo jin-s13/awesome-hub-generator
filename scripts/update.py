@@ -565,13 +565,21 @@ def fetch_teasers_step(config: dict, data_dir: Path):
 def build_step(config: dict, output_dir: Path, data_dir: Path):
     """Step 6: 构建网站。"""
     from build import generate_site, build_site, copy_runtime_assets
-    from scripts.asset_prune import prune_unreferenced_paper_assets
+    from scripts.asset_prune import prune_public_paper_assets
 
     assets_dir = Path(os.environ.get("HUB_ASSETS_DIR", str(data_dir.parent / "assets" / "papers")))
-    prune_unreferenced_paper_assets(data_dir, assets_dir)
+    prune_public_paper_assets(data_dir, assets_dir)
     generate_site(config, output_dir)
     copy_runtime_assets(output_dir, data_dir)
     build_site(output_dir)
+
+
+def prune_assets_step(data_dir: Path) -> None:
+    """Remove non-public paper assets before committing downstream data."""
+    from scripts.asset_prune import prune_public_paper_assets
+
+    assets_dir = Path(os.environ.get("HUB_ASSETS_DIR", str(data_dir.parent / "assets" / "papers")))
+    prune_public_paper_assets(data_dir, assets_dir)
 
 
 # === 主入口 ===
@@ -744,6 +752,9 @@ def main():
                 fetch_teasers_step(config, data_dir)
             except Exception as e:
                 logger.warning(f"Teaser fetch failed (non-fatal): {e}")
+
+        logger.info("--- Step 5.5: Prune public asset set ---")
+        prune_assets_step(data_dir)
 
         # Step 6: 构建网站
         if not args.skip_build:

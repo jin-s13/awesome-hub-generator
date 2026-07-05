@@ -51,3 +51,14 @@ def test_deploy_hub_prepares_downstream_files_without_github_calls(tmp_path):
     assert ".env.secrets" in gitignore
     assert "website/" in gitignore
     assert ".local/data" not in gitignore
+
+
+def test_daily_update_workflow_stages_only_public_data_files():
+    workflow = (deploy_hub.ROOT / "templates" / "workflows" / "daily-update.yml").read_text(encoding="utf-8")
+
+    assert "git add -f data/ assets/" not in workflow
+    assert "git add -u assets/ data/ resource/" in workflow
+    assert "git rm --cached --ignore-unmatch" in workflow
+    assert "data/papers.yaml" in workflow
+    assert "data/github_discovery_cache.json" in workflow
+    assert "data/llm_cache.db" in workflow
