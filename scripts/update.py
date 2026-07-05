@@ -565,7 +565,10 @@ def fetch_teasers_step(config: dict, data_dir: Path):
 def build_step(config: dict, output_dir: Path, data_dir: Path):
     """Step 6: 构建网站。"""
     from build import generate_site, build_site, copy_runtime_assets
+    from scripts.asset_prune import prune_unreferenced_paper_assets
 
+    assets_dir = Path(os.environ.get("HUB_ASSETS_DIR", str(data_dir.parent / "assets" / "papers")))
+    prune_unreferenced_paper_assets(data_dir, assets_dir)
     generate_site(config, output_dir)
     copy_runtime_assets(output_dir, data_dir)
     build_site(output_dir)

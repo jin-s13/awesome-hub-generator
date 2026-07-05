@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
 from config_bridge import deep_merge
+from asset_prune import prune_unreferenced_paper_assets
 from site_paths import (
     default_assets_dir,
     default_data_dir,
@@ -1052,6 +1053,9 @@ def main():
     taxonomy_step(data_dir, config)
     deep_research_queue_step(data_dir, resource_dir, config)
     literature_surveys_step(data_dir, config)
+
+    # Step 4.7: remove stale paper assets that no generated YAML still references.
+    prune_unreferenced_paper_assets(data_dir, assets_dir)
 
     # Step 5: 生成 Astro 网站
     generate_site(config, output_dir)
