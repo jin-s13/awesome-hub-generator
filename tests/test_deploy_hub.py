@@ -59,6 +59,9 @@ def test_daily_update_workflow_stages_only_public_data_files():
     assert "git add -f data/ assets/" not in workflow
     assert "git add -u assets/ data/ resource/" in workflow
     assert "git rm --cached --ignore-unmatch" in workflow
+    assert "cleanup_only" in workflow
+    assert "asset_prune.py --data-dir data --assets-dir assets/papers" in workflow
+    assert "github.event.inputs.cleanup_only != 'true'" in workflow
     assert "data/papers.yaml" in workflow
     assert "data/github_discovery_cache.json" in workflow
     assert "data/llm_cache.db" in workflow

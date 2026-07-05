@@ -153,3 +153,22 @@ def prune_public_paper_assets(data_dir: Path, assets_dir: Path, *, dry_run: bool
     removed = prune_unreferenced_paper_assets(data_dir, assets_dir, dry_run=dry_run)
     removed.extend(prune_unpublished_paper_asset_files(data_dir, assets_dir, dry_run=dry_run))
     return removed
+
+
+def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Prune downstream paper assets to the public referenced set.")
+    parser.add_argument("--data-dir", default="data", help="Directory containing public YAML metadata.")
+    parser.add_argument("--assets-dir", default="assets/papers", help="Directory containing paper asset subdirectories.")
+    parser.add_argument("--dry-run", action="store_true", help="Report files that would be removed without deleting them.")
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
+    removed = prune_public_paper_assets(Path(args.data_dir), Path(args.assets_dir), dry_run=args.dry_run)
+    print(f"pruned {len(removed)} paper asset paths")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
