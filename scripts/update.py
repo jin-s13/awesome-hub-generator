@@ -514,7 +514,13 @@ def literature_surveys_step(config: dict, data_dir: Path):
     jobs = [job for job in jobs_doc.get("jobs", []) if isinstance(job, dict)]
     done = sum(1 for job in jobs if job.get("status") == "done")
     if done < topics:
-        failed = [str(job.get("id") or job.get("topic_id") or "topic") for job in jobs if job.get("status") != "done"]
+        failed = []
+        for job in jobs:
+            if job.get("status") == "done":
+                continue
+            job_id = str(job.get("id") or job.get("topic_id") or "topic")
+            error = str(job.get("error") or "").strip() or "missing job error"
+            failed.append(f"{job_id}: {error}")
         raise RuntimeError(
             f"Literature survey synthesis incomplete: done {done}/{topics}; unresolved={', '.join(failed[:8])}"
         )

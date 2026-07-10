@@ -2,9 +2,118 @@
 
 from pathlib import Path
 
+import pytest
 import yaml
 
-from scripts.literature_survey import build_literature_surveys, process_survey_jobs
+from scripts.llm_cache import LLMCallResult
+from scripts.literature_survey import (
+    SurveySynthesisError,
+    _llm_topic_synthesis,
+    _validate_topic_synthesis_response,
+    build_literature_surveys,
+    process_survey_jobs,
+)
+
+
+def test_validate_topic_synthesis_response_rejects_empty_text():
+    with pytest.raises(SurveySynthesisError) as exc_info:
+        _validate_topic_synthesis_response("")
+
+    assert exc_info.value.category == "empty_response"
+
+
+def test_validate_topic_synthesis_response_rejects_malformed_json():
+    with pytest.raises(SurveySynthesisError) as exc_info:
+        _validate_topic_synthesis_response("not-json")
+
+    assert exc_info.value.category == "invalid_json"
+
+
+def test_validate_topic_synthesis_response_rejects_invalid_english_outline():
+    raw = """{
+      "outline": ["wrong", "wrong", "wrong", "wrong", "wrong"],
+      "outline_zh": [
+        "主流方向：x", "研究共性：x", "关键差异：x", "趋势演进：x", "开放问题：x"
+      ]
+    }"""
+
+    with pytest.raises(SurveySynthesisError) as exc_info:
+        _validate_topic_synthesis_response(raw)
+
+    assert exc_info.value.category == "invalid_outline"
+
+
+def _valid_topic_synthesis_response() -> str:
+    return """{
+      "outline": [
+        "Mainstream direction: x", "Shared research pattern: x", "Key differences: x",
+        "Trend evolution: x", "Open questions: x"
+      ],
+      "outline_zh": [
+        "主流方向：x", "研究共性：x", "关键差异：x", "趋势演进：x", "开放问题：x"
+      ]
+    }"""
+
+
+def test_topic_synthesis_retries_invalid_json_then_succeeds(tmp_path, monkeypatch):
+    responses = iter(["not-json", _valid_topic_synthesis_response()])
+    calls = []
+
+    def fake_llm_chat(*args, **kwargs):
+        calls.append((args, kwargs))
+        return next(responses)
+
+    monkeypatch.setenv("HUB_LLM_CACHE_DB", str(tmp_path / "llm-cache.db"))
+    monkeypatch.setattr("scripts.generate_interpretations._llm_chat", fake_llm_chat)
+
+    result = _llm_topic_synthesis({"id": "method"}, [], [])
+
+    assert result["outline"][0] == "Mainstream direction: x"
+    assert len(calls) == 2
+
+
+def test_topic_synthesis_retries_three_times_then_raises(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_llm_chat(*args, **kwargs):
+        calls.append((args, kwargs))
+        return "not-json"
+
+    monkeypatch.setenv("HUB_LLM_CACHE_DB", str(tmp_path / "llm-cache.db"))
+    monkeypatch.setattr("scripts.generate_interpretations._llm_chat", fake_llm_chat)
+
+    with pytest.raises(SurveySynthesisError) as exc_info:
+        _llm_topic_synthesis({"id": "method"}, [], [])
+
+    message = str(exc_info.value)
+    assert exc_info.value.category == "invalid_json"
+    assert "topic=method" in message
+    assert "attempts=3/3" in message
+    assert "category=invalid_json" in message
+    assert len(calls) == 3
+
+
+def test_topic_synthesis_evicts_invalid_cached_response_before_retry(tmp_path, monkeypatch):
+    responses = iter(
+        [
+            LLMCallResult.from_text("not-json"),
+            LLMCallResult.from_text(_valid_topic_synthesis_response()),
+        ]
+    )
+    calls = []
+
+    def fake_llm_call_once(*args, **kwargs):
+        calls.append((args, kwargs))
+        return next(responses)
+
+    monkeypatch.setenv("HUB_LLM_CACHE_DB", str(tmp_path / "llm-cache.db"))
+    monkeypatch.setattr("scripts.generate_interpretations.API_KEY", "test-key")
+    monkeypatch.setattr("scripts.generate_interpretations._llm_call_once", fake_llm_call_once)
+
+    result = _llm_topic_synthesis({"id": "method"}, [], [])
+
+    assert result["outline"][0] == "Mainstream direction: x"
+    assert len(calls) == 2
 
 
 def test_build_literature_surveys_groups_taxonomy_and_score_components(tmp_path: Path):
@@ -237,6 +346,51 @@ def test_process_survey_jobs_updates_topic_and_marks_done(tmp_path: Path, monkey
     assert jobs["jobs"][0]["error"] == ""
     assert surveys["topics"][0]["synthesis_status"] == "llm"
     assert "warning_survey_synthesis_fallback" not in surveys["topics"][0]["generation_notes"]
+
+
+def test_process_survey_jobs_logs_and_persists_failure(tmp_path: Path, monkeypatch, capsys):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    data_dir.joinpath("papers.yaml").write_text(
+        yaml.dump(
+            [
+                {
+                    "id": "method-1",
+                    "title": "A Strong World Model Method",
+                    "paper_type": ["method"],
+                    "tags": ["world model"],
+                }
+            ],
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    build_literature_surveys(
+        data_dir,
+        {"research": {"taxonomy": {"paper_types": [{"label": "method", "description": "Methods"}]}}},
+        generated_at="2026-07-10T00:00:00Z",
+        use_llm=False,
+        enqueue_llm=True,
+    )
+
+    def fail_synthesis(topic, papers, tags):
+        raise SurveySynthesisError(
+            "invalid_json",
+            "topic=method attempts=3/3 category=invalid_json reason=malformed response",
+        )
+
+    monkeypatch.setattr("scripts.literature_survey._llm_topic_synthesis", fail_synthesis)
+
+    processed = process_survey_jobs(data_dir, {}, workers=1)
+
+    output = capsys.readouterr().out
+    jobs = yaml.safe_load((data_dir / "survey_jobs.yaml").read_text(encoding="utf-8"))
+    assert processed == 0
+    assert "[survey-worker] failed: method:" in output
+    assert "category=invalid_json" in output
+    assert jobs["jobs"][0]["status"] == "failed"
+    assert "category=invalid_json" in jobs["jobs"][0]["error"]
 
 
 def test_cad_literature_fallback_uses_cad_domain_instead_of_world_model_framing(tmp_path: Path):

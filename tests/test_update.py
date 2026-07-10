@@ -273,6 +273,46 @@ class TestLiteratureSurveysStep:
         with pytest.raises(RuntimeError, match="requires ARK_API_KEY"):
             literature_surveys_step({"research": {}}, data_dir)
 
+    def test_includes_survey_job_error_in_incomplete_synthesis_failure(self, tmp_path, monkeypatch):
+        data_dir = tmp_path / "data"
+        data_dir.mkdir()
+
+        def fake_build(path, config, use_llm=False, enqueue_llm=False):
+            (path / "survey_jobs.yaml").write_text(
+                yaml.dump({"jobs": [{"id": "theory", "status": "pending", "error": ""}]}, sort_keys=False),
+                encoding="utf-8",
+            )
+            return 1
+
+        def fake_process(path, config, workers=1):
+            (path / "survey_jobs.yaml").write_text(
+                yaml.dump(
+                    {
+                        "jobs": [
+                            {
+                                "id": "theory",
+                                "status": "failed",
+                                "error": "topic=theory attempts=3/3 category=invalid_json reason=malformed response",
+                            }
+                        ]
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            return 0
+
+        monkeypatch.setenv("ARK_API_KEY", "test-key")
+        monkeypatch.setattr("scripts.literature_survey.build_literature_surveys", fake_build)
+        monkeypatch.setattr("scripts.literature_survey.process_survey_jobs", fake_process)
+
+        with pytest.raises(RuntimeError) as exc_info:
+            literature_surveys_step({"research": {}}, data_dir)
+
+        message = str(exc_info.value)
+        assert "theory" in message
+        assert "category=invalid_json" in message
+
 
 class TestCollectSourcesToPool:
     """Test update.py uses the unified paper source aggregator."""

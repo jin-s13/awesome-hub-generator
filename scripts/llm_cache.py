@@ -295,6 +295,14 @@ class LLMCache:
             data["response"] = {"text": data.get("response_text", "")}
         return data
 
+    def delete_by_key(self, cache_key: str) -> bool:
+        """Delete one invalid cache entry and report whether it existed."""
+        with _LOCK:
+            conn = self._get_conn()
+            cursor = conn.execute("DELETE FROM llm_cache WHERE cache_key = ?", (cache_key,))
+            conn.commit()
+        return cursor.rowcount > 0
+
     def put_by_key(self, key_info: Dict[str, str], result: LLMCallResult) -> None:
         now = datetime.now().isoformat()
         response_json = {

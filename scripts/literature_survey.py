@@ -930,6 +930,14 @@ Synthesis rules:
 ```"""
 
 
+class SurveySynthesisError(RuntimeError):
+    """A survey response failed a named stage of the synthesis contract."""
+
+    def __init__(self, category: str, message: str):
+        self.category = category
+        super().__init__(message)
+
+
 def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
     match = re.search(r"\{.*\}", text or "", re.DOTALL)
     if not match:
@@ -954,7 +962,78 @@ def _normalize_outline_items(items: Any, prefixes: List[str], *, limit: int = 5)
     return selected
 
 
-def _llm_topic_synthesis(topic: Dict[str, str], papers: List[Dict[str, Any]], tags: List[str]) -> Optional[Dict[str, Any]]:
+def _validate_topic_synthesis_response(raw: str) -> Dict[str, Any]:
+    if not str(raw or "").strip():
+        raise SurveySynthesisError("empty_response", "model returned empty response text")
+
+    result = _extract_json_object(raw)
+    if not result:
+        raise SurveySynthesisError("invalid_json", "model response did not contain a valid JSON object")
+
+    outline = _normalize_outline_items(
+        result.get("outline"),
+        ["Mainstream direction:", "Shared research pattern:", "Key differences:", "Trend evolution:", "Open questions:"],
+    )
+    if not outline:
+        raise SurveySynthesisError(
+            "invalid_outline",
+            "outline must contain five items with the required English prefixes",
+        )
+
+    outline_zh = _normalize_outline_items(
+        result.get("outline_zh"),
+        ["主流方向：", "研究共性：", "关键差异：", "趋势演进：", "开放问题："],
+    )
+    if not outline_zh:
+        raise SurveySynthesisError(
+            "invalid_outline_zh",
+            "outline_zh must contain five items with the required Chinese prefixes",
+        )
+
+    synthesis: Dict[str, Any] = {"outline": outline, "outline_zh": outline_zh}
+    literature_review = result.get("literature_review")
+    if isinstance(literature_review, dict) and isinstance(literature_review.get("line_of_work_matrix"), list):
+        synthesis["literature_review"] = literature_review
+    literature_review_zh = result.get("literature_review_zh")
+    if isinstance(literature_review_zh, dict) and isinstance(literature_review_zh.get("研究路线矩阵"), list):
+        synthesis["literature_review_zh"] = literature_review_zh
+    return synthesis
+
+
+def _invalidate_topic_synthesis_cache(
+    *,
+    model: str,
+    prompt_version: str,
+    topic_id: str,
+    abstract: str,
+    criteria: Dict[str, Any],
+    messages: List[Dict[str, Any]],
+) -> bool:
+    try:
+        from scripts.llm_cache import get_default_cache
+    except ImportError:
+        from llm_cache import get_default_cache  # type: ignore
+
+    cache = get_default_cache()
+    key_info = cache.build_cache_key(
+        task_type="topic_synthesis",
+        model=model,
+        prompt_version=prompt_version,
+        paper_identity=topic_id,
+        abstract=abstract,
+        criteria=criteria,
+        messages=messages,
+    )
+    return cache.delete_by_key(key_info["cache_key"])
+
+
+def _llm_topic_synthesis(
+    topic: Dict[str, str],
+    papers: List[Dict[str, Any]],
+    tags: List[str],
+    *,
+    max_attempts: int = 3,
+) -> Dict[str, Any]:
     try:
         from scripts.generate_interpretations import SMART_MODEL, SURVEY_LLM_TIMEOUT_SECONDS, _llm_chat
     except ImportError:
@@ -965,42 +1044,54 @@ def _llm_topic_synthesis(topic: Dict[str, str], papers: List[Dict[str, Any]], ta
 
     packet = _topic_synthesis_packet(topic, papers, tags)
     prompt = _render_topic_synthesis_prompt(packet)
-    raw = _llm_chat(
-        [{"role": "user", "content": prompt}],
-        model=SMART_MODEL,
-        max_tokens=SURVEY_LLM_MAX_TOKENS,
-        task_type="topic_synthesis",
-        prompt_version=f"topic_synthesis_v2_max{SURVEY_LLM_MAX_TOKENS}",
-        paper_identity=str(topic.get("id") or topic.get("label") or "topic"),
-        abstract="; ".join(str(paper.get("title", "")) for paper in papers[:12]),
-        criteria={
-            "topic": packet["topic"],
-            "paper_ids": [paper.get("id", "") for paper in packet["top_papers"]],
-            "top_tags": tags[:10],
-        },
-        timeout=SURVEY_LLM_TIMEOUT_SECONDS,
-    )
-    result = _extract_json_object(raw)
-    if not result:
-        return None
-    outline = _normalize_outline_items(
-        result.get("outline"),
-        ["Mainstream direction:", "Shared research pattern:", "Key differences:", "Trend evolution:", "Open questions:"],
-    )
-    outline_zh = _normalize_outline_items(
-        result.get("outline_zh"),
-        ["主流方向：", "研究共性：", "关键差异：", "趋势演进：", "开放问题："],
-    )
-    if not outline or not outline_zh:
-        return None
-    synthesis: Dict[str, Any] = {"outline": outline, "outline_zh": outline_zh}
-    literature_review = result.get("literature_review")
-    if isinstance(literature_review, dict) and isinstance(literature_review.get("line_of_work_matrix"), list):
-        synthesis["literature_review"] = literature_review
-    literature_review_zh = result.get("literature_review_zh")
-    if isinstance(literature_review_zh, dict) and isinstance(literature_review_zh.get("研究路线矩阵"), list):
-        synthesis["literature_review_zh"] = literature_review_zh
-    return synthesis
+    if max_attempts <= 0:
+        raise ValueError(f"max_attempts must be positive, got {max_attempts}")
+
+    topic_id = str(topic.get("id") or topic.get("label") or "topic")
+    messages = [{"role": "user", "content": prompt}]
+    prompt_version = f"topic_synthesis_v2_max{SURVEY_LLM_MAX_TOKENS}"
+    abstract = "; ".join(str(paper.get("title", "")) for paper in papers[:12])
+    criteria = {
+        "topic": packet["topic"],
+        "paper_ids": [paper.get("id", "") for paper in packet["top_papers"]],
+        "top_tags": tags[:10],
+    }
+    for attempt in range(1, max_attempts + 1):
+        raw = _llm_chat(
+            messages,
+            model=SMART_MODEL,
+            max_tokens=SURVEY_LLM_MAX_TOKENS,
+            task_type="topic_synthesis",
+            prompt_version=prompt_version,
+            paper_identity=topic_id,
+            abstract=abstract,
+            criteria=criteria,
+            timeout=SURVEY_LLM_TIMEOUT_SECONDS,
+        )
+        try:
+            return _validate_topic_synthesis_response(raw)
+        except SurveySynthesisError as exc:
+            cache_evicted = _invalidate_topic_synthesis_cache(
+                model=SMART_MODEL,
+                prompt_version=prompt_version,
+                topic_id=topic_id,
+                abstract=abstract,
+                criteria=criteria,
+                messages=messages,
+            )
+            print(
+                "[survey-synthesis] invalid response "
+                f"topic={topic_id} attempt={attempt}/{max_attempts} "
+                f"category={exc.category} cache_evicted={str(cache_evicted).lower()} reason={exc}"
+            )
+            if attempt == max_attempts:
+                raise SurveySynthesisError(
+                    exc.category,
+                    f"topic={topic_id} attempts={attempt}/{max_attempts} "
+                    f"category={exc.category} reason={exc}",
+                ) from exc
+
+    raise AssertionError("survey synthesis attempt loop exited without result")
 
 
 def _stable_hash(value: Any, length: int = 16) -> str:
@@ -1581,6 +1672,7 @@ def process_survey_jobs(
             job["status"] = "failed"
             job["error"] = error
             _save_survey_jobs(data_dir, jobs_doc)
+            print(f"[survey-worker] failed: {job.get('label') or job.get('id')}: {error}")
             return False
         topic = result["topic"]
         idx = topic_path_index.get(str(topic.get("path"))) if topic.get("path") else None
@@ -1590,6 +1682,7 @@ def process_survey_jobs(
             job["status"] = "failed"
             job["error"] = f"survey topic entry missing for {result['job_id']}"
             _save_survey_jobs(data_dir, jobs_doc)
+            print(f"[survey-worker] failed: {job.get('label') or job.get('id')}: {job['error']}")
             return False
         topics[idx] = _merge_llm_synthesis_into_topic(topics[idx], result["synthesis"])
         job["status"] = "done"
