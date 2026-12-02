@@ -112,6 +112,7 @@ cp .env.example .env
 | `ARK_MODEL_NAME` | 可选 | 快速评分模型 |
 | `SMART_MODEL_NAME` | 可选 | 深度分析和综述归纳模型 |
 | `ARK_SURVEY_MAX_TOKENS` | 可选 | 文献综述生成的最大输出 token |
+| `ARK_SURVEY_RETRY_MAX_TOKENS` | 可选 | 综述 JSON 无效或响应截断时，重试输出预算的上限，默认 32768 |
 | `MINERU_API_KEY` | 可选 | teaser 抽取、图表抽取和元数据 fallback 的 PDF 解析 |
 | `OPENALEX_API_KEY` | 可选 | 引用元数据 |
 | `OPENALEX_MAILTO` | 可选 | OpenAlex polite pool 邮箱 |

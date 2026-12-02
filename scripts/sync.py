@@ -15,7 +15,8 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 # Load .env file if present
@@ -194,11 +195,19 @@ def _arxiv_retry_wait(error: requests.RequestException, attempt: int) -> float:
         try:
             return max(1.0, float(retry_after))
         except ValueError:
-            pass
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                return max(3.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (ValueError, TypeError, OverflowError):
+                pass
     status = getattr(response, "status_code", None)
     if status == 429:
-        return float(os.environ.get("ARXIV_429_BACKOFF_SECONDS", str(10 * (attempt + 1))))
-    return float(2 ** attempt)
+        try:
+            base = max(3.0, float(os.environ.get("ARXIV_429_BACKOFF_SECONDS", "30")))
+        except ValueError:
+            base = 30.0
+        return min(300.0, base * (2 ** attempt))
+    return float(min(60, 5 * (2 ** attempt)))
 
 
 def fetch_arxiv_by_id(arxiv_id: str) -> Optional[Dict]:
@@ -223,7 +232,7 @@ def fetch_arxiv_by_id(arxiv_id: str) -> Optional[Dict]:
             }
         except requests.RequestException as e:
             if attempt < 2:
-                time.sleep(2 ** attempt)
+                time.sleep(_arxiv_retry_wait(e, attempt))
             else:
                 logger.warning(f"arXiv fetch failed for {arxiv_id}: {e}")
                 return None
@@ -308,7 +317,7 @@ def search_arxiv(keywords: List[str], categories: List[str],
                 })
 
         # 避免请求过于频繁
-        time.sleep(1)
+        time.sleep(3)
 
     print(f"[sync] arXiv API 返回 {len(all_papers)} 篇论文（去重后）")
     return all_papers

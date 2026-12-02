@@ -1,11 +1,13 @@
 """Tests for taxonomy-driven literature survey generation."""
 
+import json
 from pathlib import Path
 
 import pytest
 import yaml
 
 from scripts.llm_cache import LLMCallResult
+from scripts.openai_responses import ResponseGenerationError
 from scripts.literature_survey import (
     SurveySynthesisError,
     _llm_topic_synthesis,
@@ -70,6 +72,89 @@ def test_topic_synthesis_retries_invalid_json_then_succeeds(tmp_path, monkeypatc
 
     assert result["outline"][0] == "Mainstream direction: x"
     assert len(calls) == 2
+    assert "invalid_json" in calls[1][0][0][0]["content"]
+    assert calls[1][1]["max_tokens"] > calls[0][1]["max_tokens"]
+
+
+@pytest.mark.parametrize("wrapper", [
+    "```json\n%s\n```",
+    "Note {placeholder}:\n%s\nFinished {complete}.",
+    '```json\n%s\n```\nSchema example: {"other": true}',
+])
+def test_survey_accepts_complete_json_with_benign_wrappers(wrapper):
+    result = _validate_topic_synthesis_response(wrapper % _valid_topic_synthesis_response())
+    assert len(result["outline"]) == 5
+
+
+def test_survey_decoder_handles_braces_and_escaped_quotes_in_text():
+    payload = json.loads(_valid_topic_synthesis_response())
+    payload["outline"][0] = 'Mainstream direction: using {state} and "actions"'
+    assert _validate_topic_synthesis_response(json.dumps(payload))["outline"][0] == payload["outline"][0]
+
+
+def test_survey_rejects_truncated_outer_object_instead_of_salvaging_nested_json():
+    raw = '{"nested": ' + _valid_topic_synthesis_response()
+    with pytest.raises(SurveySynthesisError, match="line .*column") as error:
+        _validate_topic_synthesis_response(raw)
+    assert error.value.category == "invalid_json"
+
+
+def test_survey_rejects_ambiguous_complete_responses():
+    raw = _valid_topic_synthesis_response() + "\n" + _valid_topic_synthesis_response()
+    with pytest.raises(SurveySynthesisError, match="ambiguous"):
+        _validate_topic_synthesis_response(raw)
+
+
+def test_survey_recovers_from_token_truncation_without_caching_partial_text(tmp_path, monkeypatch):
+    import requests
+    from scripts import generate_interpretations as gi
+    from scripts import literature_survey as survey
+    from scripts.llm_cache import get_default_cache
+
+    calls = []
+    def post(url, **kwargs):
+        calls.append(kwargs["json"])
+        payload = {
+            "status": "incomplete" if len(calls) == 1 else "completed",
+            "incomplete_details": {"reason": "max_output_tokens"} if len(calls) == 1 else None,
+            "usage": {"output_tokens": kwargs["json"]["max_output_tokens"]},
+            "output": [{"type": "message", "content": [{
+                "type": "output_text", "text": '{"outline": [' if len(calls) == 1 else _valid_topic_synthesis_response(),
+            }]}],
+        }
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(payload).encode()
+        return response
+
+    monkeypatch.setenv("HUB_LLM_CACHE_DB", str(tmp_path / "llm-cache.db"))
+    monkeypatch.setattr(gi, "API_KEY", "test-key")
+    monkeypatch.setattr(survey, "SURVEY_LLM_MAX_TOKENS", 8192)
+    monkeypatch.setattr(survey, "SURVEY_LLM_RETRY_MAX_TOKENS", 16384)
+    monkeypatch.setattr("scripts.openai_responses.requests.post", post)
+    result = _llm_topic_synthesis({"id": "survey"}, [], [])
+    assert len(result["outline"]) == 5
+    assert [request["max_output_tokens"] for request in calls] == [8192, 16384]
+    assert all(request["text"]["format"]["type"] == "json_object" for request in calls)
+    rows = get_default_cache()._get_conn().execute("SELECT response_text FROM llm_cache").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["response_text"] == _valid_topic_synthesis_response()
+
+
+def test_persistent_truncation_still_fails_with_bounded_token_budget(tmp_path, monkeypatch):
+    from scripts import literature_survey as survey
+    budgets = []
+    def fail(*args, **kwargs):
+        budgets.append(kwargs["max_tokens"])
+        raise ResponseGenerationError("incomplete", "max_output_tokens", max_tokens=kwargs["max_tokens"])
+    monkeypatch.setenv("HUB_LLM_CACHE_DB", str(tmp_path / "llm-cache.db"))
+    monkeypatch.setattr(survey, "SURVEY_LLM_MAX_TOKENS", 8192)
+    monkeypatch.setattr(survey, "SURVEY_LLM_RETRY_MAX_TOKENS", 16384)
+    monkeypatch.setattr("scripts.generate_interpretations._llm_chat", fail)
+    with pytest.raises(SurveySynthesisError, match="attempts=3/3") as error:
+        _llm_topic_synthesis({"id": "survey"}, [], [])
+    assert error.value.category == "incomplete_response"
+    assert budgets == [8192, 16384, 16384]
 
 
 def test_topic_synthesis_retries_three_times_then_raises(tmp_path, monkeypatch):

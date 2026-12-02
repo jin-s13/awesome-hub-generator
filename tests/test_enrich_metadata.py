@@ -1,6 +1,85 @@
 import logging
+import threading
+
+import pytest
+import requests
 
 from scripts import enrich_metadata
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_mineru_auth_failure_stops_live_calls_but_preserves_cache_and_fallback(tmp_path, monkeypatch, caplog, status):
+    from scripts import research_runtime
+
+    calls = []
+    class Parser:
+        poll_timeout = 60
+
+        def is_configured(self):
+            return True
+        def parse_pdf(self, url):
+            calls.append(url)
+            response = requests.Response()
+            response.status_code = status
+            response.url = "https://mineru.net/api/v4/extract/task"
+            raise requests.HTTPError("Unauthorized", response=response)
+
+    monkeypatch.setenv("HUB_RESOURCE_DIR", str(tmp_path))
+    monkeypatch.setattr(enrich_metadata, "_MINERU_AUTH_FAILED", threading.Event())
+    monkeypatch.setattr(research_runtime, "MineruParser", Parser)
+    monkeypatch.setattr(enrich_metadata, "_fetch_pdf_text", lambda *args: "PDF fallback text")
+    monkeypatch.setattr(enrich_metadata, "_extract_affiliations_from_pdf", lambda text: {"authors": ["Author"], "affiliations": ["Lab"]})
+    with caplog.at_level(logging.WARNING, logger="enrich_metadata"):
+        first, second = {}, {}
+        assert enrich_metadata._apply_pdf_metadata_fallback(first, "2601.00001", 30)
+        assert enrich_metadata._apply_pdf_metadata_fallback(second, "2601.00002", 30)
+    assert first == second == {"authors": ["Author"], "affiliations": ["Lab"]}
+    assert len(calls) == 1
+    assert "MINERU_API_KEY" in caplog.text
+    cache = tmp_path / "mineru_pdf_text"
+    cache.mkdir()
+    (cache / "2601.00003.md").write_text("Previously parsed full text")
+    assert enrich_metadata._fetch_mineru_pdf_text("2601.00003") == "Previously parsed full text"
+
+
+def test_mineru_transient_failure_does_not_disable_future_calls(tmp_path, monkeypatch):
+    from scripts import research_runtime
+    calls = []
+    class Parser:
+        poll_timeout = 60
+
+        def is_configured(self):
+            return True
+        def parse_pdf(self, url):
+            calls.append(url)
+            if len(calls) == 1:
+                raise requests.Timeout("temporary timeout")
+            return "Recovered full text"
+    monkeypatch.setenv("HUB_RESOURCE_DIR", str(tmp_path))
+    monkeypatch.setattr(enrich_metadata, "_MINERU_AUTH_FAILED", threading.Event())
+    monkeypatch.setattr(research_runtime, "MineruParser", Parser)
+    assert enrich_metadata._fetch_mineru_pdf_text("2601.00001") is None
+    assert enrich_metadata._fetch_mineru_pdf_text("2601.00002") == "Recovered full text"
+    assert len(calls) == 2
+
+
+def test_mineru_result_download_403_does_not_disable_api(tmp_path, monkeypatch):
+    from scripts import research_runtime
+    class Parser:
+        poll_timeout = 60
+
+        def is_configured(self):
+            return True
+        def parse_pdf(self, url):
+            response = requests.Response()
+            response.status_code = 403
+            response.url = "https://results.example.test/expired-download.zip"
+            raise requests.HTTPError("Expired result link", response=response)
+    monkeypatch.setenv("HUB_RESOURCE_DIR", str(tmp_path))
+    monkeypatch.setattr(enrich_metadata, "_MINERU_AUTH_FAILED", threading.Event())
+    monkeypatch.setattr(research_runtime, "MineruParser", Parser)
+    assert enrich_metadata._fetch_mineru_pdf_text("2601.00001") is None
+    assert not enrich_metadata._MINERU_AUTH_FAILED.is_set()
 
 
 def test_fetch_pdf_text_warns_once_when_pdftotext_missing(monkeypatch, caplog):

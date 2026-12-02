@@ -31,9 +31,11 @@ import re
 import shutil
 import sys
 import tarfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 import yaml
 
@@ -56,6 +58,8 @@ DATA_DIR = Path(os.environ.get("HUB_DATA_DIR", str(SITE_DIR / ".local/data")))
 logger = logging.getLogger("enrich_metadata")
 _PDFTOTEXT_WARNING_EMITTED = False
 _MINERU_UNCONFIGURED_LOGGED = False
+_MINERU_AUTH_FAILED = threading.Event()
+_MINERU_AUTH_LOCK = threading.Lock()
 
 # arXiv ID regex
 _ARXIV_ID_RE = re.compile(r"arxiv\.org/(?:abs|html|pdf)/(\d+\.\d+)")
@@ -608,6 +612,9 @@ def _fetch_mineru_pdf_text(arxiv_id: str, poll_timeout: Optional[float] = None) 
             logger.info("  MinerU PDF text cache hit for %s (%d chars)", arxiv_id, len(text))
             return text
 
+    if _MINERU_AUTH_FAILED.is_set():
+        return None
+
     try:
         from scripts.research_runtime import MineruParser
     except Exception as e:
@@ -628,6 +635,19 @@ def _fetch_mineru_pdf_text(arxiv_id: str, poll_timeout: Optional[float] = None) 
     try:
         text = parser.parse_pdf(pdf_url)
     except Exception as e:
+        response = getattr(e, "response", None)
+        status = getattr(response, "status_code", None)
+        failure_url = urlparse(getattr(response, "url", "") or "")
+        api_auth_failure = failure_url.hostname == "mineru.net" and failure_url.path.startswith("/api/v4/")
+        if status in (401, 403) and api_auth_failure:
+            with _MINERU_AUTH_LOCK:
+                if not _MINERU_AUTH_FAILED.is_set():
+                    _MINERU_AUTH_FAILED.set()
+                    logger.warning(
+                        "MinerU authentication rejected (HTTP %s); check MINERU_API_KEY. "
+                        "Using cached PDF text and pdftotext for the rest of this process.", status,
+                    )
+            return None
         logger.warning("MinerU PDF fallback failed for %s: %s", arxiv_id, e)
         return None
     if text and text.strip():

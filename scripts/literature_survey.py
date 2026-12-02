@@ -31,6 +31,7 @@ def _env_positive_int(name: str, default: int) -> int:
 
 
 SURVEY_LLM_MAX_TOKENS = _env_positive_int("ARK_SURVEY_MAX_TOKENS", 8192)
+SURVEY_LLM_RETRY_MAX_TOKENS = _env_positive_int("ARK_SURVEY_RETRY_MAX_TOKENS", 32768)
 
 TOPIC_ZH_DEFAULTS = {
     "method": {
@@ -921,6 +922,8 @@ Synthesis rules:
 - Treat missing code, dataset, metric, baseline, or limitation details as verification gaps, not as proof that the paper lacks them.
 - Avoid citation soup and strawman contrast: state what each line of work solves and what remains uncovered.
 - Keep each bullet under 70 English words or 120 Chinese characters when possible.
+- Return exactly five outline items per language, at most four matrix rows per language, and at most three short items in each remaining array. Keep the complete JSON concise enough to finish in one response.
+- Escape quotes and newlines inside JSON strings. Do not add Markdown fences, commentary, or a second JSON object.
 - Preserve model, dataset, benchmark, and paper names in English inside Chinese text when appropriate.
 
 ## Evidence Packet
@@ -939,14 +942,32 @@ class SurveySynthesisError(RuntimeError):
 
 
 def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
-    match = re.search(r"\{.*\}", text or "", re.DOTALL)
-    if not match:
-        return None
-    try:
-        value = json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return None
-    return value if isinstance(value, dict) else None
+    """Read complete JSON objects without merging braces or salvaging partial objects."""
+    text = (text or "").strip().lstrip("\ufeff")
+    fenced = re.findall(r"```(?:json)?[ \t]*\r?\n(.*?)```", text, re.DOTALL | re.IGNORECASE)
+    segments = fenced or [text]
+    decoder = json.JSONDecoder()
+    objects = []
+    for segment in segments:
+        offset = 0
+        while match := re.search(r'\{\s*(?=["}])|\[', segment[offset:]):
+            start = offset + match.start()
+            try:
+                value, end = decoder.raw_decode(segment, start)
+            except json.JSONDecodeError as exc:
+                raise SurveySynthesisError(
+                    "invalid_json",
+                    f"{exc.msg} at line {exc.lineno}, column {exc.colno}; response_chars={len(text)}",
+                ) from exc
+            if not isinstance(value, dict):
+                raise SurveySynthesisError("invalid_json", "response must contain a JSON object, not an array")
+            objects.append(value)
+            offset = end
+    candidates = [value for value in objects if "outline" in value or "outline_zh" in value]
+    candidates = candidates or objects
+    if len(candidates) > 1:
+        raise SurveySynthesisError("invalid_json", "response contains multiple ambiguous JSON objects")
+    return candidates[0] if candidates else None
 
 
 def _normalize_outline_items(items: Any, prefixes: List[str], *, limit: int = 5) -> List[str]:
@@ -1036,9 +1057,11 @@ def _llm_topic_synthesis(
 ) -> Dict[str, Any]:
     try:
         from scripts.generate_interpretations import SMART_MODEL, SURVEY_LLM_TIMEOUT_SECONDS, _llm_chat
+        from scripts.openai_responses import ResponseGenerationError
     except ImportError:
         try:
             from generate_interpretations import SMART_MODEL, SURVEY_LLM_TIMEOUT_SECONDS, _llm_chat  # type: ignore
+            from openai_responses import ResponseGenerationError  # type: ignore
         except ImportError:
             return None
 
@@ -1049,7 +1072,7 @@ def _llm_topic_synthesis(
 
     topic_id = str(topic.get("id") or topic.get("label") or "topic")
     messages = [{"role": "user", "content": prompt}]
-    prompt_version = f"topic_synthesis_v2_max{SURVEY_LLM_MAX_TOKENS}"
+    token_budget = SURVEY_LLM_MAX_TOKENS
     abstract = "; ".join(str(paper.get("title", "")) for paper in papers[:12])
     criteria = {
         "topic": packet["topic"],
@@ -1057,20 +1080,21 @@ def _llm_topic_synthesis(
         "top_tags": tags[:10],
     }
     for attempt in range(1, max_attempts + 1):
-        raw = _llm_chat(
-            messages,
-            model=SMART_MODEL,
-            max_tokens=SURVEY_LLM_MAX_TOKENS,
-            task_type="topic_synthesis",
-            prompt_version=prompt_version,
-            paper_identity=topic_id,
-            abstract=abstract,
-            criteria=criteria,
-            timeout=SURVEY_LLM_TIMEOUT_SECONDS,
-        )
+        prompt_version = f"topic_synthesis_v3_json_max{token_budget}"
         try:
+            raw = _llm_chat(
+                messages,
+                model=SMART_MODEL,
+                max_tokens=token_budget,
+                task_type="topic_synthesis",
+                prompt_version=prompt_version,
+                paper_identity=topic_id,
+                abstract=abstract,
+                criteria=criteria,
+                timeout=SURVEY_LLM_TIMEOUT_SECONDS,
+            )
             return _validate_topic_synthesis_response(raw)
-        except SurveySynthesisError as exc:
+        except (SurveySynthesisError, ResponseGenerationError) as exc:
             cache_evicted = _invalidate_topic_synthesis_cache(
                 model=SMART_MODEL,
                 prompt_version=prompt_version,
@@ -1082,7 +1106,9 @@ def _llm_topic_synthesis(
             print(
                 "[survey-synthesis] invalid response "
                 f"topic={topic_id} attempt={attempt}/{max_attempts} "
-                f"category={exc.category} cache_evicted={str(cache_evicted).lower()} reason={exc}"
+                f"category={exc.category} max_tokens={token_budget} "
+                f"cache_evicted={str(cache_evicted).lower()} reason={exc}",
+                flush=True,
             )
             if attempt == max_attempts:
                 raise SurveySynthesisError(
@@ -1090,6 +1116,16 @@ def _llm_topic_synthesis(
                     f"topic={topic_id} attempts={attempt}/{max_attempts} "
                     f"category={exc.category} reason={exc}",
                 ) from exc
+            if exc.category == "invalid_json" or (
+                isinstance(exc, ResponseGenerationError) and exc.reason == "max_output_tokens"
+            ):
+                token_budget = min(token_budget * 2, max(SURVEY_LLM_MAX_TOKENS, SURVEY_LLM_RETRY_MAX_TOKENS))
+            messages = [{"role": "user", "content": prompt + (
+                f"\n\nRetry {attempt + 1}: the previous response failed validation "
+                f"({exc.category}: {exc}). Regenerate the complete JSON object from the evidence. "
+                "Keep all required fields and outline prefixes, but shorten each value. "
+                "Return one complete JSON object with properly escaped strings, no Markdown or commentary."
+            )}]
 
     raise AssertionError("survey synthesis attempt loop exited without result")
 

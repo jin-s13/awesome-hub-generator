@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wait_exponential
 
 try:
     from scripts.llm_cache import (
@@ -29,14 +29,14 @@ try:
         get_default_cache,
         paper_identity_from,
     )
-    from scripts.openai_responses import call_openai_responses
+    from scripts.openai_responses import ResponseGenerationError, call_openai_responses
 except ImportError:
     from llm_cache import (  # type: ignore
         LLMCallResult,
         get_default_cache,
         paper_identity_from,
     )
-    from openai_responses import call_openai_responses  # type: ignore
+    from openai_responses import ResponseGenerationError, call_openai_responses  # type: ignore
 
 logger = logging.getLogger("generate_interpretations")
 
@@ -94,6 +94,7 @@ def _llm_configured() -> bool:
 
 
 @retry(
+    retry=retry_if_not_exception_type(ResponseGenerationError),
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
     reraise=True,
@@ -103,6 +104,8 @@ def _llm_call_once(
     model: str,
     max_tokens: int,
     timeout: int = LLM_TIMEOUT_SECONDS,
+    *,
+    json_mode: bool = False,
 ) -> LLMCallResult:
     """Single LLM call attempt (retried by tenacity on transient failures)."""
     return call_openai_responses(
@@ -113,6 +116,7 @@ def _llm_call_once(
         temperature=0.1,
         max_tokens=max_tokens,
         timeout=timeout,
+        json_mode=json_mode,
     )
 
 
@@ -144,9 +148,17 @@ def _llm_chat(
             abstract=abstract,
             criteria=criteria or {},
             messages=messages,
-            call_func=lambda: _llm_call_once(messages, model, max_tokens, request_timeout),
+            call_func=lambda: _llm_call_once(
+                messages, model, max_tokens, request_timeout,
+                json_mode=task_type == "topic_synthesis",
+            ),
         )
         return result.text
+    except ResponseGenerationError as e:
+        if task_type == "topic_synthesis":
+            raise
+        logger.warning("LLM generation did not complete: %s", e)
+        return ""
     except Exception as e:
         logger.warning(f"LLM call failed after retries: {e}")
         return ""
