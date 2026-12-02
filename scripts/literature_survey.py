@@ -1117,7 +1117,7 @@ def _llm_topic_synthesis(
                     f"category={exc.category} reason={exc}",
                 ) from exc
             if exc.category == "invalid_json" or (
-                isinstance(exc, ResponseGenerationError) and exc.reason == "max_output_tokens"
+                isinstance(exc, ResponseGenerationError) and exc.reason in {"max_output_tokens", "length"}
             ):
                 token_budget = min(token_budget * 2, max(SURVEY_LLM_MAX_TOKENS, SURVEY_LLM_RETRY_MAX_TOKENS))
             messages = [{"role": "user", "content": prompt + (

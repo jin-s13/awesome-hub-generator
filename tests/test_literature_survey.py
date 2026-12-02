@@ -105,7 +105,8 @@ def test_survey_rejects_ambiguous_complete_responses():
         _validate_topic_synthesis_response(raw)
 
 
-def test_survey_recovers_from_token_truncation_without_caching_partial_text(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reason", ["max_output_tokens", "length"])
+def test_survey_recovers_from_token_truncation_without_caching_partial_text(tmp_path, monkeypatch, reason):
     import requests
     from scripts import generate_interpretations as gi
     from scripts import literature_survey as survey
@@ -116,7 +117,7 @@ def test_survey_recovers_from_token_truncation_without_caching_partial_text(tmp_
         calls.append(kwargs["json"])
         payload = {
             "status": "incomplete" if len(calls) == 1 else "completed",
-            "incomplete_details": {"reason": "max_output_tokens"} if len(calls) == 1 else None,
+            "incomplete_details": {"reason": reason} if len(calls) == 1 else None,
             "usage": {"output_tokens": kwargs["json"]["max_output_tokens"]},
             "output": [{"type": "message", "content": [{
                 "type": "output_text", "text": '{"outline": [' if len(calls) == 1 else _valid_topic_synthesis_response(),
@@ -141,12 +142,13 @@ def test_survey_recovers_from_token_truncation_without_caching_partial_text(tmp_
     assert rows[0]["response_text"] == _valid_topic_synthesis_response()
 
 
-def test_persistent_truncation_still_fails_with_bounded_token_budget(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reason", ["max_output_tokens", "length"])
+def test_persistent_truncation_still_fails_with_bounded_token_budget(tmp_path, monkeypatch, reason):
     from scripts import literature_survey as survey
     budgets = []
     def fail(*args, **kwargs):
         budgets.append(kwargs["max_tokens"])
-        raise ResponseGenerationError("incomplete", "max_output_tokens", max_tokens=kwargs["max_tokens"])
+        raise ResponseGenerationError("incomplete", reason, max_tokens=kwargs["max_tokens"])
     monkeypatch.setenv("HUB_LLM_CACHE_DB", str(tmp_path / "llm-cache.db"))
     monkeypatch.setattr(survey, "SURVEY_LLM_MAX_TOKENS", 8192)
     monkeypatch.setattr(survey, "SURVEY_LLM_RETRY_MAX_TOKENS", 16384)
